@@ -6,6 +6,8 @@ import cors from "cors";
 import UserRouter from "./routes/user.routes.js";
 import caseRouter from "./routes/cases.routes.js";
 import evidenceRouter from "./routes/evidence.routes.js";
+import debugRouter from "./routes/debug.routes.js";
+import timelineRouter from "./routes/timeline.routes.js";
 import cookieParser from "cookie-parser";
 
 const app = express();
@@ -30,6 +32,8 @@ app.use("/api/auth", AuthRouter);
 app.use("/api/user", UserRouter);
 app.use("/api/cases", caseRouter);
 app.use("/api/evidence", evidenceRouter);
+app.use("/api/debug", debugRouter);
+app.use("/api", timelineRouter);
 
 app.get("/", (req, res) => {
   res.send("API is running...");

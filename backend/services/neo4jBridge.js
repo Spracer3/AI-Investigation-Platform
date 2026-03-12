@@ -1,6 +1,23 @@
 import driver from "../config/neo4j.js";
 import { v4 as uuidv4 } from "uuid";
 
+// Initialize constraints to ensure data integrity and isolation
+(async () => {
+  const session = driver.session();
+  try {
+    // Ensure Evidence nodes are unique by ID
+    await session.run("CREATE CONSTRAINT evidence_id_unique IF NOT EXISTS FOR (e:Evidence) REQUIRE e.id IS UNIQUE");
+    // Ensure Entity nodes are unique by (name, caseId) pair
+    // This prevents duplicates within a case and ensures cross-case separation
+    await session.run("CREATE CONSTRAINT entity_case_name_unique IF NOT EXISTS FOR (e:Entity) REQUIRE (e.name, e.caseId) IS NODE KEY");
+    console.log("[Neo4j] Constraints verified: Evidence(id), Entity(name, caseId)");
+  } catch (err) {
+    console.error("[Neo4j] Constraint initialization warning:", err.message);
+  } finally {
+    session.close();
+  }
+})();
+
 export async function createNode(evidenceTitle, caseId) {
   return ensureNode(evidenceTitle, caseId, null);
 }
@@ -145,6 +162,42 @@ export async function deleteAllCaseEntities(caseId) {
     console.log(`[Neo4j] Deleted ${deleted} entity nodes for case ${caseIdString}`);
   } catch (err) {
     console.error(`[Neo4j] deleteAllCaseEntities error for case ${caseIdString}:`, err.message);
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * Remove a specific evidence title from all entities in a case.
+ * If an entity only referenced that evidence, delete the entity entirely.
+ */
+export async function cleanupEntitiesForDeletedEvidence(caseId, evidenceTitle) {
+  const session = driver.session();
+  const caseIdString = String(caseId);
+  try {
+    // Remove the evidence title from the evidenceTitles array
+    await session.run(
+      `MATCH (e:Entity {caseId: $caseId})
+       WHERE $evidenceTitle IN coalesce(e.evidenceTitles, [])
+       SET e.evidenceTitles = [title IN coalesce(e.evidenceTitles, []) WHERE title <> $evidenceTitle]`,
+      { caseId: caseIdString, evidenceTitle }
+    );
+    
+    // Delete entities that now have empty evidenceTitles (orphaned)
+    const deleteResult = await session.run(
+      `MATCH (e:Entity {caseId: $caseId})
+       WHERE size(coalesce(e.evidenceTitles, [])) = 0
+       DETACH DELETE e
+       RETURN count(e) AS deleted`,
+      { caseId: caseIdString }
+    );
+    
+    const deleted = deleteResult.records[0]?.get("deleted")?.toNumber?.() ?? 0;
+    if (deleted > 0) {
+      console.log(`[Neo4j] Cleaned up ${deleted} orphaned entities after deleting "${evidenceTitle}" from case ${caseIdString}`);
+    }
+  } catch (err) {
+    console.error(`[Neo4j] cleanupEntitiesForDeletedEvidence error for case ${caseIdString}:`, err.message);
   } finally {
     await session.close();
   }

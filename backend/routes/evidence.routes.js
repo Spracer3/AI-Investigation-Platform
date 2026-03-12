@@ -5,6 +5,7 @@ import evidenceUpload from "../middleware/evidenceUpload.js";
 import Evidence from "../models/Evidence.js";
 import Case from "../models/Case.js";
 import cloudinary from "../config/cloudinary.js";
+import { cleanupEntitiesForDeletedEvidence } from "../services/neo4jBridge.js";
 
 const evidenceRouter = express.Router();
 
@@ -220,6 +221,10 @@ evidenceRouter.delete("/:id", async (req, res) => {
     const isCreator = evidence.addedBy === req.userId;
     if (!isOwner && !isCreator) return res.status(403).json({ message: "Access denied" });
 
+    // Store for cleanup before deleting
+    const evidenceTitle = evidence.title;
+    const caseId = String(evidence.caseId);
+
     if (evidence.cloudinaryPublicId) {
       try {
         await cloudinary.uploader.destroy(evidence.cloudinaryPublicId, {
@@ -231,6 +236,11 @@ evidenceRouter.delete("/:id", async (req, res) => {
     }
 
     await Evidence.findByIdAndDelete(req.params.id);
+    
+    // CRITICAL: Clean up entities that only referenced this deleted evidence
+    console.log(`[Evidence] Cleaning up entities for deleted evidence: "${evidenceTitle}" in case ${caseId}`);
+    await cleanupEntitiesForDeletedEvidence(caseId, evidenceTitle);
+    
     res.status(200).json({ success: true });
   } catch (error) {
     console.error("[Evidence] Delete error:", error);

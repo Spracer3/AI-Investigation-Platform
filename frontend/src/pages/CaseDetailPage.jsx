@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import EvidencePanel from "../components/evidence/EvidencePanel";
 import GraphPanel from "../components/graph/GraphPanel";
+import TimelinePanel from "../components/timeline/TimelinePanel";
 
 const CaseDetailPage = () => {
   const { id } = useParams();
@@ -400,8 +401,8 @@ const CaseDetailPage = () => {
                   </div>
                 )}
                 {activeTab === "timeline" && (
-                  <div className="text-center py-12 text-gray-500">
-                    <p>Timeline view coming soon</p>
+                  <div style={{ height: 'calc(100vh - 120px)', overflow: 'hidden' }} className="-mx-6 -my-6">
+                     <TimelinePanel caseId={id} />
                   </div>
                 )}
                 {activeTab === "notes" && (

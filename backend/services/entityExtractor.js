@@ -24,24 +24,36 @@ JSON structure:
 {
   "entities": [{"name": "string", "type": "PERSON|ORGANIZATION|LOCATION|EVENT|ASSET|FINANCIAL_INSTRUMENT"}],
   "relationships": [{"from": "entity name", "to": "entity name", "relation": "RELATION_LABEL"}]
-}`;
+}
+
+CRITICAL: Only extract entities that are EXPLICITLY mentioned in the text. Do NOT create entities based on assumptions.`;
 
   const userPrompt = `Extract entities from this evidence:
 
 ${content}
 
-Rules:
-- 2 to 8 SPECIFIC named entities only. NO generic terms ("the employee", "the bank", "the suspect").
-- PERSON: full names ("John Smith", "Maria Rodriguez")
-- ORGANIZATION: full org names ("Acme Corp", "Deutsche Bank AG")
-- LOCATION: specific places ("New York Office", "Dock Road Warehouse")
-- EVENT: specific events ("Wire Transfer #4421", "Board Meeting Jan 2024")
-- ASSET: specific assets ("Server Room B", "Vehicle VIN-12345")
-- FINANCIAL_INSTRUMENT: specific accounts/funds ("Account #12345", "Wire $50k to Cayman")
-- Relationships: ONLY between entities in your list. Use: WORKS_FOR, TRANSFERRED_FUNDS_TO, OWNS, EMPLOYED_AT, MANAGES, COMMUNICATED_WITH, CONNECTED_TO, FINANCIAL_LINK, PRESENT_AT, IMPLICATED_IN
-- Return empty arrays if no specific named entities can be identified.`;
+STRICT Rules:
+- Extract 2 to 8 SPECIFIC named entities that are EXPLICITLY mentioned in the text above.
+- NO generic terms ("the employee", "the bank", "the suspect", "the person", "someone").
+- NO assumptions or inferences - only what is clearly stated.
+- NO hallucinated names. Do NOT output example names from this prompt (like "John Doe") unless they appear in the source text.
+- PERSON: exact full names mentioned (e.g. "Robert Anderson", "Sarah Lee") 
+- ORGANIZATION: exact org names mentioned (e.g. "Global Corp", "City Bank")
+- LOCATION: specific places mentioned (e.g. "Seattle Branch", "Main St Apartment")
+- EVENT: specific events mentioned (e.g. "Transaction #999", "Board Meeting")
+- ASSET: specific assets mentioned (e.g. "Laptop S/N 123", "Blue Sedan")
+- FINANCIAL_INSTRUMENT: specific accounts/amounts mentioned (e.g. "Account #5555", "$10,000 Transfer")
+
+Relationships: ONLY between entities in your list. Use: WORKS_FOR, TRANSFERRED_FUNDS_TO, OWNS, EMPLOYED_AT, MANAGES, COMMUNICATED_WITH, CONNECTED_TO, FINANCIAL_LINK, PRESENT_AT, IMPLICATED_IN
+
+If no specific named entities are clearly mentioned in the text, return empty arrays.
+
+Remember: Every entity name must appear EXACTLY in the source text above. Do NOT include entities that are not in the text.`;
 
   try {
+    console.log(`[EntityExtractor] Processing: "${evidence.title}"`);
+    console.log(`[EntityExtractor] Content length: ${content.length} chars`);
+    
     const response = await fetch(GROQ_API_URL, {
       method: "POST",
       headers: {

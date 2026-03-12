@@ -7,13 +7,20 @@ const require = createRequire(import.meta.url);
 const pdfParse = require("pdf-parse");
 
 export async function extractText(evidence) {
+  console.log(`[TextExtractor] Processing: "${evidence.title}" (${evidence.type})`);
+  console.log(`[TextExtractor]   File URL: ${evidence.fileUrl}`);
+  console.log(`[TextExtractor]   File Type: ${evidence.fileType}`);
+  
   try {
     switch (evidence.type) {
       case "note":
-        return evidence.description || evidence.title || "";
+        const noteText = evidence.description || evidence.title || "";
+        console.log(`[TextExtractor] Note extracted: ${noteText.length} chars`);
+        return noteText;
 
       case "link": {
         try {
+          console.log(`[TextExtractor] Fetching link: ${evidence.source || evidence.fileUrl}`);
           const response = await axios.get(evidence.source || evidence.fileUrl, {
             timeout: 10000,
             headers: {
@@ -45,7 +52,9 @@ export async function extractText(evidence) {
             .filter(Boolean)
             .join("\n");
 
-          return extracted.substring(0, 3000);
+          extracted = extracted.substring(0, 3000);
+          console.log(`[TextExtractor] Link extracted: ${extracted.length} chars`);
+          return extracted;
         } catch (err) {
           console.warn("[TextExtractor] Failed to extract from link:", err.message);
           return evidence.title || "";
@@ -54,14 +63,23 @@ export async function extractText(evidence) {
 
       case "image": {
         try {
+          console.log(`[TextExtractor] Processing image with OCR...`);
+          if (!evidence.fileUrl) {
+            throw new Error("No file URL provided for image");
+          }
+          
           const response = await axios.get(evidence.fileUrl, {
             responseType: "arraybuffer",
             timeout: 30000,
           });
           const buffer = Buffer.from(response.data);
+          console.log(`[TextExtractor] Downloaded ${buffer.length} bytes for OCR`);
 
           const result = await Tesseract.recognize(buffer, "eng");
-          return result.data.text || "";
+          const extractedText = result.data.text || "";
+          console.log(`[TextExtractor] OCR extracted: ${extractedText.length} chars`);
+          console.log(`[TextExtractor] OCR preview: "${extractedText.substring(0, 200)}"`);
+          return extractedText;
         } catch (err) {
           console.warn("[TextExtractor] Failed to extract from image:", err.message);
           return evidence.title || "";
@@ -70,20 +88,34 @@ export async function extractText(evidence) {
 
       case "document": {
         try {
+          console.log(`[TextExtractor] Processing document...`);
+          if (!evidence.fileUrl) {
+            throw new Error("No file URL provided for document");
+          }
+          
           const response = await axios.get(evidence.fileUrl, {
             responseType: "arraybuffer",
             timeout: 30000,
           });
           const buffer = Buffer.from(response.data);
+          console.log(`[TextExtractor] Downloaded ${buffer.length} bytes`);
 
+          let extractedText = "";
           if (evidence.fileType?.includes("pdf")) {
+            console.log(`[TextExtractor] Processing as PDF...`);
             const parsed = await pdfParse(buffer);
-            return parsed.text || "";
+            extractedText = parsed.text || "";
           } else {
-            return buffer.toString("utf8");
+            console.log(`[TextExtractor] Processing as plain text...`);
+            extractedText = buffer.toString("utf8");
           }
+          
+          console.log(`[TextExtractor] Document extracted: ${extractedText.length} chars`);
+          console.log(`[TextExtractor] Document preview: "${extractedText.substring(0, 200)}"`);
+          return extractedText;
         } catch (err) {
           console.warn("[TextExtractor] Failed to extract from document:", err.message);
+          console.warn("[TextExtractor] Error details:", err.stack);
           return evidence.title || "";
         }
       }
@@ -91,14 +123,18 @@ export async function extractText(evidence) {
       case "media": {
         const parts = [evidence.title, evidence.description, evidence.tags?.join(" ")]
           .filter(Boolean);
-        return parts.join(" ") || evidence.title || "";
+        const mediaText = parts.join(" ") || evidence.title || "";
+        console.log(`[TextExtractor] Media extracted: ${mediaText.length} chars`);
+        return mediaText;
       }
 
       default:
+        console.log(`[TextExtractor] Unknown type, using title: "${evidence.title}"`);
         return evidence.title || "";
     }
   } catch (err) {
-    console.warn("[TextExtractor] Unexpected error:", err.message);
+    console.error("[TextExtractor] Unexpected error:", err.message);
+    console.error("[TextExtractor] Stack trace:", err.stack);
     return evidence.title || "";
   }
 }

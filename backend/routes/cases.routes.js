@@ -6,6 +6,7 @@ import Evidence from "../models/Evidence.js";
 import { addCaseGraphJob, getJobStatus } from "../jobs/processCase.js";
 import driver from "../config/neo4j.js";
 import { ensureNode, linkNodes, linkById } from "../services/neo4jBridge.js";
+import { validateCaseIsolation, purgeEntitiesFromOtherCases } from "../services/caseIsolation.js";
 
 const caseRouter = express.Router();
 
@@ -228,13 +229,21 @@ caseRouter.post("/:id/analyze", async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const evidenceCount = await Evidence.countDocuments({ caseId: req.params.id });
+    // Get evidence details for logging
+    const evidenceList = await Evidence.find({ caseId: req.params.id }).select('title type createdAt').lean();
+    const evidenceCount = evidenceList.length;
 
     if (evidenceCount < 2) {
       return res.status(400).json({
         error: "At least 2 evidence items are required to analyze",
       });
     }
+
+    // Log evidence that will be analyzed
+    console.log(`[Analyze] Starting analysis for case ${req.params.id} with ${evidenceCount} evidence items:`);
+    evidenceList.forEach((ev, idx) => {
+      console.log(`  ${idx + 1}. "${ev.title}" (${ev.type}) - added ${ev.createdAt}`);
+    });
 
     // Fire and forget: queue the job asynchronously
     addCaseGraphJob(req.params.id);
@@ -286,6 +295,15 @@ caseRouter.get("/:id/graph", async (req, res) => {
     // CRITICAL: Ensure caseId is always a string for Neo4j consistency
     const caseId = String(req.params.id);
     console.log(`[GetGraph] Fetching graph for case: ${caseId}`);
+    
+    // CRITICAL: Validate case isolation before returning graph
+    // We only log contamination here instead of purging, to avoid race conditions if multiple users/tabs are active.
+    // The query below filters strictly by caseId, so cross-talk shouldn't be visible anyway.
+    const contamination = await validateCaseIsolation(caseId);
+    if (contamination.length > 0) {
+      console.warn(`[GetGraph] ⚠ Potential contamination: Found ${contamination.length} entities from other cases.`);
+      // Do NOT purge automatically here - rely on filter
+    }
 
     // ── Primary: try to fetch :Entity nodes created by entity extraction ──
     let entityNodes = [];
@@ -305,8 +323,36 @@ caseRouter.get("/:id/graph", async (req, res) => {
         },
       }));
       console.log(`[GetGraph] Found ${entityNodes.length} entity nodes for case ${caseId}`);
+      
+      // CRITICAL VALIDATION: Get current evidence titles to validate entities
+      const currentEvidenceList = await Evidence.find({ caseId }).lean();
+      const currentEvidenceTitles = new Set(currentEvidenceList.map(ev => ev.title));
+      console.log(`[GetGraph] Current evidence in case: ${Array.from(currentEvidenceTitles).join(", ")}`);
+      
+      // Filter out entities that don't reference any current evidence
+      const invalidEntityIds = [];
+      const validEntityNodes = entityNodes.filter(node => {
+        const entityEvidenceTitles = node.data.evidenceTitles || [];
+        const hasCurrentEvidence = entityEvidenceTitles.some(title => currentEvidenceTitles.has(title));
+        if (!hasCurrentEvidence && entityEvidenceTitles.length > 0) {
+          console.warn(`[GetGraph] ⚠ Entity "${node.data.label}" references deleted evidence: ${entityEvidenceTitles.join(", ")}`);
+          invalidEntityIds.push(node.id);
+        }
+        return hasCurrentEvidence || entityEvidenceTitles.length === 0;
+      });
+      
+      if (invalidEntityIds.length > 0) {
+        console.warn(`[GetGraph] Filtered out ${invalidEntityIds.length} orphaned entities — deleting from Neo4j`);
+        await session.run(
+          `MATCH (e:Entity) WHERE e.id IN $ids DETACH DELETE e`,
+          { ids: invalidEntityIds }
+        );
+      }
+
+      entityNodes = validEntityNodes;
 
       if (entityNodes.length > 0) {
+        const validEntityIds = new Set(entityNodes.map(n => n.id));
         const edgeResult = await session.run(
           `MATCH (a:Entity {caseId: $caseId})-[r:RELATION]->(b:Entity {caseId: $caseId})
            RETURN a.id AS fromId, b.id AS toId, r.type AS relType`,
@@ -317,10 +363,14 @@ caseRouter.get("/:id/graph", async (req, res) => {
           const fromId = record.get("fromId");
           const toId = record.get("toId");
           const relType = record.get("relType");
-          const key = `${fromId}-${toId}`;
-          if (!edgeSet.has(key)) {
-            edgeSet.add(key);
-            entityEdges.push({ id: key, source: fromId, target: toId, label: relType });
+          
+          // Only include edges where both nodes are valid (not orphaned)
+          if (validEntityIds.has(fromId) && validEntityIds.has(toId)) {
+            const key = `${fromId}-${toId}`;
+            if (!edgeSet.has(key)) {
+              edgeSet.add(key);
+              entityEdges.push({ id: key, source: fromId, target: toId, label: relType });
+            }
           }
         });
         console.log(`[GetGraph] Found ${entityEdges.length} entity edges for case ${caseId}`);
@@ -909,6 +959,75 @@ Instructions:
       answer: "I encountered an error processing your question. Please try again.",
       data: null,
     });
+  } finally {
+    await session.close();
+  }
+});
+
+// ==================== DEBUG ROUTES ====================
+
+// Route DEBUG: GET /api/cases/:id/debug - Show raw data for debugging
+caseRouter.get("/:id/debug", async (req, res) => {
+  const session = driver.session();
+  try {
+    const caseDoc = await Case.findById(req.params.id);
+    if (!caseDoc) {
+      return res.status(404).json({ message: "Case not found" });
+    }
+
+    const isMember = caseDoc.members.some((m) => m.uid === req.userId);
+    if (!isMember) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const caseId = String(req.params.id);
+    
+    // Get evidence from MongoDB
+    const evidenceList = await Evidence.find({ caseId }).lean();
+    
+    // Get entities from Neo4j
+    let entityNodes = [];
+    try {
+      const nodeResult = await session.run(
+        `MATCH (e:Entity {caseId: $caseId})
+         RETURN e.id AS id, e.name AS name, e.type AS type, e.evidenceTitles AS evidenceTitles, e.createdAt AS createdAt`,
+        { caseId }
+      );
+      entityNodes = nodeResult.records.map((r) => ({
+        id: r.get("id"),
+        name: r.get("name"),
+        type: r.get("type"),
+        evidenceTitles: r.get("evidenceTitles") || [],
+        createdAt: r.get("createdAt"),
+      }));
+    } catch (neo4jError) {
+      console.warn(`[Debug] Neo4j error:`, neo4jError.message);
+    }
+
+    const debugData = {
+      caseId,
+      evidence: evidenceList.map(ev => ({
+        id: ev._id,
+        title: ev.title,
+        type: ev.type,
+        extractedTextLength: (ev.extractedText || "").length,
+        extractedTextPreview: (ev.extractedText || "").substring(0, 300),
+        createdAt: ev.createdAt,
+        fileUrl: ev.fileUrl
+      })),
+      entities: entityNodes,
+      summary: {
+        evidenceCount: evidenceList.length,
+        entityCount: entityNodes.length,
+        evidenceTitles: evidenceList.map(e => e.title),
+        entityNames: entityNodes.map(e => e.name)
+      }
+    };
+
+    res.status(200).json(debugData);
+  } catch (error) {
+    console.error("Debug route error:", error);
+    res.status(500).json({ message: "Internal server error", error: error.message });
   } finally {
     await session.close();
   }
