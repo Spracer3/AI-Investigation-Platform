@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import EvidencePanel from "../components/evidence/EvidencePanel";
 import GraphPanel from "../components/graph/GraphPanel";
+import DiscussionPanel from "../components/discussion/DiscussionPanel";
 
 const CaseDetailPage = () => {
   const { id } = useParams();
@@ -170,6 +171,7 @@ const CaseDetailPage = () => {
     { id: "graph", label: "Graph" },
     { id: "timeline", label: "Timeline" },
     { id: "notes", label: "Notes" },
+    { id: "discussion", label: "Discussion" },
   ];
 
   return (
@@ -407,6 +409,11 @@ const CaseDetailPage = () => {
                 {activeTab === "notes" && (
                   <div className="text-center py-12 text-gray-500">
                     <p>Notes section coming soon</p>
+                  </div>
+                )}
+                {activeTab === "discussion" && (
+                  <div className="h-[600px] -mx-6 -my-6 flex flex-col">
+                    <DiscussionPanel caseId={id} />
                   </div>
                 )}
               </div>

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>WebRTC Audio Chat</title>
+</head>
+
+<body>
+
+<h2>WebRTC Audio Chat</h2>
+<button onclick="startCall()">Start Call</button>
+<button onclick="askAI()">Ask AI</button>
+<h3>AI Answer</h3>
+<div id="ai-answer"></div>
+
+<script>
+let pendingCandidates = [];
+const socket = new WebSocket("ws://localhost:8000/ws");
+
+let peerConnection;
+let localStream;
+
+const config = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" }
+  ]
+};
+
+function displayAnswer(answer) {
+    const box = document.getElementById("ai-answer");
+    box.innerText = answer;
+}
+
+const detectSpeech = (stream) => {
+    const audioContext = new AudioContext();
+    const analyser = audioContext.createAnalyser();
+
+    const mic = audioContext.createMediaStreamSource(stream);
+    mic.connect(analyser);
+
+    analyser.fftSize = 512;
+
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    return () => {
+        analyser.getByteFrequencyData(dataArray);
+
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+            sum += dataArray[i];
+        }
+
+        const avg = sum / dataArray.length;
+
+        return avg > 20; // threshold for speech
+    };
+};
+
+const startRecordingLoop = (stream, speaker) => {
+
+    const isSpeaking = detectSpeech(stream);
+
+    const recordChunk = () => {
+
+        if (!stream.active) return;
+
+        // Check if voice is present
+        if (!isSpeaking()) {
+            setTimeout(recordChunk, 1000);
+            return;
+        }
+
+        const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+
+        recorder.ondataavailable = async (event) => {
+
+            if (event.data.size > 0) {
+
+                const formData = new FormData();
+                formData.append("file", event.data, "audio.webm");
+                formData.append("speaker", speaker);
+
+                try {
+                    await fetch("http://localhost:8000/transcribe", {
+                        method: "POST",
+                        body: formData
+                    });
+                } catch (e) {
+                    console.error("Transcription error:", e);
+                }
+            }
+        };
+
+        recorder.start();
+
+        setTimeout(() => {
+            if (recorder.state === "recording") {
+                recorder.stop();
+                recordChunk();
+            }
+        }, 3000);
+
+    };
+
+    recordChunk();
+};
+
+async function askAI() {
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+    const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+
+    recorder.ondataavailable = async (event) => {
+
+        const formData = new FormData();
+        formData.append("file", event.data, "question.webm");
+
+        const response = await fetch("http://localhost:8000/ask-ai", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        console.log("AI Answer:", data);
+
+        displayAnswer(data.answer);
+    };
+
+    recorder.start();
+
+    setTimeout(() => recorder.stop(), 4000);
+}
+
+async function startCall() {
+
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+    startRecordingLoop(localStream, "User1");
+    peerConnection = new RTCPeerConnection(config);
+
+    localStream.getTracks().forEach(track => {
+        peerConnection.addTrack(track, localStream);
+    });
+
+    peerConnection.ontrack = (event) => {
+        const audio = document.createElement("audio");
+        audio.srcObject = event.streams[0];
+        audio.autoplay = true;
+        document.body.appendChild(audio);
+    };
+
+    peerConnection.onicecandidate = (event) => {
+        if (event.candidate) {
+            socket.send(JSON.stringify({
+                type: "candidate",
+                candidate: event.candidate
+            }));
+        }
+    };
+
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+
+    socket.send(JSON.stringify({
+        type: "offer",
+        offer: offer
+    }));
+}
+
+socket.onmessage = async (message) => {
+
+    const data = JSON.parse(message.data);
+
+    if (data.type === "offer") {
+
+        peerConnection = new RTCPeerConnection(config);
+
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        localStream.getTracks().forEach(track => {
+            peerConnection.addTrack(track, localStream);
+        });
+        
+        startRecordingLoop(localStream, "User2");
+
+        peerConnection.ontrack = (event) => {
+            const audio = document.createElement("audio");
+            audio.srcObject = event.streams[0];
+            audio.autoplay = true;
+            document.body.appendChild(audio);
+        };
+
+        await peerConnection.setRemoteDescription(data.offer);
+        for (const candidate of pendingCandidates) {
+    await peerConnection.addIceCandidate(candidate);
+}
+
+pendingCandidates = [];
+
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        socket.send(JSON.stringify({
+            type: "answer",
+            answer: answer
+        }));
+    }
+
+    if (data.type === "answer") {
+        await peerConnection.setRemoteDescription(data.answer);
+    }
+
+    if (data.type === "candidate") {
+
+    if (peerConnection.remoteDescription) {
+        await peerConnection.addIceCandidate(data.candidate);
+    } else {
+        pendingCandidates.push(data.candidate);
+    }
+
+}
+};
+
+</script>
+
+</body>
+</html>
