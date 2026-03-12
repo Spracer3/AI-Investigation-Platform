@@ -4,6 +4,8 @@ import ConnectDB from "./config/Db.js";
 import AuthRouter from "./routes/auth.routes.js";
 import cors from "cors";
 import UserRouter from "./routes/user.routes.js";
+import caseRouter from "./routes/cases.routes.js";
+import evidenceRouter from "./routes/evidence.routes.js";
 import cookieParser from "cookie-parser";
 
 dotenv.config();
@@ -14,7 +16,12 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
-    origin: ["http://localhost:5173"],
+    origin: [
+      "http://localhost:5173",
+      "http://localhost:5174",
+      "http://localhost:5175",
+      "http://localhost:5176",
+    ],
     methods: ["GET", "POST", "PUT", "DELETE"],
     credentials: true,
   }),
@@ -22,6 +29,8 @@ app.use(
 
 app.use("/api/auth", AuthRouter);
 app.use("/api/user", UserRouter);
+app.use("/api/cases", caseRouter);
+app.use("/api/evidence", evidenceRouter);
 
 app.get("/", (req, res) => {
   res.send("API is running...");

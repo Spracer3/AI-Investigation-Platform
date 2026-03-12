@@ -1,7 +1,10 @@
 import {createSlice} from '@reduxjs/toolkit';
+
 const initialState = {
   userData: null,
+  authLoading: true,
 }
+
 const userSlice = createSlice({
   name: 'user',
   initialState,
@@ -9,7 +12,11 @@ const userSlice = createSlice({
     setUserData: (state, action) => {
       state.userData = action.payload;
     },
+    setAuthLoading: (state, action) => {
+      state.authLoading = action.payload;
+    },
   },
 })
-export const {setUserData} = userSlice.actions;
+
+export const {setUserData, setAuthLoading} = userSlice.actions;
 export default userSlice.reducer;
