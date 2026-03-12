@@ -56,6 +56,10 @@ const evidenceSchema = new Schema(
       type: String,
       default: "",
     },
+    aiAnalysis: {
+      type: String,
+      default: "",
+    },
     neo4jId: {
       type: String,
       default: null,

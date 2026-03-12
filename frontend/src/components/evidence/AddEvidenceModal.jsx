@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { X, Upload, Loader } from "lucide-react";
 import CreatableSelect from "react-select/creatable";
-import { createEvidence } from "../../api/evidence";
+import { createEvidence, updateEvidence } from "../../api/evidence";
 
 const EVIDENCE_TYPES = [
   { value: "document", label: "📄 Document" },
@@ -124,12 +124,51 @@ export default function AddEvidenceModal({
         };
       }
 
-      await createEvidence(caseId, data, (e) => {
+      const createdEvidence = await createEvidence(caseId, data, (e) => {
         setUploadProgress(Math.round((e.loaded * 100) / e.total));
       });
+      
+      // Async background AI processing if a file is present
+      if (FILE_TYPES.includes(type) && file) {
+          try {
+              const aiFormData = new FormData();
+              aiFormData.append("file", file);
+              aiFormData.append("case_id", caseId);
+              aiFormData.append("type", type);
+              aiFormData.append("title", title.trim());
+              aiFormData.append("description", description.trim());
+              aiFormData.append("source", source.trim());
+              aiFormData.append("discoveredAt", discoveredAt || "");
+              
+              fetch("http://localhost:8000/document-processing", {
+                  method: "POST",
+                  body: aiFormData
+              })
+              .then(async (res) => {
+                  console.log("Got response from /document-processing", res.status);
+                  const resultData = await res.json();
+                  console.log("document-processing JSON:", resultData);
+                  const aiAnalysis = resultData[2];
+                  if (aiAnalysis) {
+                      console.log("Updating evidence with AI analysis...", aiAnalysis.substring(0, 50));
+                      await updateEvidence(createdEvidence._id, { aiAnalysis });
+                      console.log("Successfully updated evidence in the DB");
+                      onSuccess?.(createdEvidence, true); // refresh to show analysis
+                  } else {
+                      console.warn("No aiAnalysis found in result data.");
+                  }
+              })
+              .catch(err => {
+                  console.error("document-processing fetch or update error:", err);
+                  alert("Failed to analyze the document. Check console.");
+              });
+          } catch (e) {
+              console.error("Failed to initiate background AI processing", e);
+          }
+      }
 
       resetForm();
-      onSuccess?.();
+      onSuccess?.(createdEvidence);
       onClose();
     } catch (err) {
       const msg =

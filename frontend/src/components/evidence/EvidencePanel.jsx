@@ -253,9 +253,16 @@ export default function EvidencePanel({
       <AddEvidenceModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={(createdEvidence, forceRefresh) => {
+          if (forceRefresh) {
+            queryClient.invalidateQueries({ queryKey: ["evidence", caseId] });
+            return;
+          }
           queryClient.invalidateQueries({ queryKey: ["evidence", caseId] });
           queryClient.invalidateQueries({ queryKey: ["evidenceTags", caseId] });
+          if (createdEvidence && createdEvidence._id) {
+            setSelectedEvidenceId(createdEvidence._id);
+          }
         }}
         existingTags={availableTags}
         caseId={caseId}

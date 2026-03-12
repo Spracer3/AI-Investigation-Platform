@@ -83,6 +83,15 @@ export default function EvidenceDetail({
           </div>
         )}
 
+        {evidence.aiAnalysis && (
+          <div>
+            <h3 className="font-semibold text-gray-900 mb-1">AI Document Analysis</h3>
+            <div className="text-gray-600 text-sm whitespace-pre-wrap break-words p-4 bg-gray-50 border border-gray-200 rounded-lg">
+              {evidence.aiAnalysis}
+            </div>
+          </div>
+        )}
+
         {evidence.source && (
           <div>
             <h3 className="font-semibold text-gray-900 mb-1">Source</h3>

@@ -192,13 +192,17 @@ evidenceRouter.put("/:id", async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const { title, description, source, tags, discoveredAt } = req.body;
+    const { title, description, source, tags, discoveredAt, aiAnalysis } = req.body;
 
     if (title !== undefined) evidence.title = title.trim();
     if (description !== undefined) evidence.description = description?.trim() || "";
     if (source !== undefined) evidence.source = source?.trim() || "";
     if (tags !== undefined) evidence.tags = tags?.map((t) => t.trim().toLowerCase()) || [];
     if (discoveredAt !== undefined) evidence.discoveredAt = discoveredAt ? new Date(discoveredAt) : null;
+    if (aiAnalysis !== undefined) {
+      console.log(`[Evidence API] Saving AI analysis for ${evidence._id}`, aiAnalysis.substring(0, 50));
+      evidence.aiAnalysis = aiAnalysis;
+    }
 
     await evidence.save();
     res.status(200).json(evidence);
