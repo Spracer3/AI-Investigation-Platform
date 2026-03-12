@@ -1,19 +1,8 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
-const model = genAI.getGenerativeModel({
-  model: "gemini-1.5-flash-latest",
-  generationConfig: {
-    responseMimeType: "application/json",
-    temperature: 0,
-    maxOutputTokens: 700,
-  },
-});
+const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 /**
  * Extract named entities and their relationships from an evidence document.
- * Returns entities to become graph nodes and relationships to become graph edges.
+ * Uses Groq llama-3.1-8b-instant with JSON mode for reliable structured output.
  *
  * @param {object} evidence - { title, description, extractedText }
  * @returns {{ entities: Array<{name,type}>, relationships: Array<{from,to,relation}> }}
@@ -29,43 +18,65 @@ export async function extractEntities(evidence) {
     .filter(Boolean)
     .join("\n");
 
-  const prompt = `You are a forensic analyst. Extract all named entities and their direct relationships from this evidence document.
+  const systemPrompt = `You are a forensic analyst. Extract named entities and relationships from evidence documents.
+Always respond with ONLY a valid JSON object — no markdown, no extra text.
+JSON structure:
+{
+  "entities": [{"name": "string", "type": "PERSON|ORGANIZATION|LOCATION|EVENT|ASSET|FINANCIAL_INSTRUMENT"}],
+  "relationships": [{"from": "entity name", "to": "entity name", "relation": "RELATION_LABEL"}]
+}`;
+
+  const userPrompt = `Extract entities from this evidence:
 
 ${content}
 
-Return ONLY valid JSON with this exact structure:
-{
-  "entities": [
-    {"name": "Full Entity Name", "type": "PERSON|ORGANIZATION|LOCATION|EVENT|ASSET|FINANCIAL_INSTRUMENT"}
-  ],
-  "relationships": [
-    {"from": "entity name", "to": "entity name", "relation": "RELATION_LABEL"}
-  ]
-}
-
-Rules for entities:
-- Extract 2 to 8 SPECIFIC named entities. Never use generic terms like "the employee", "the bank", "the suspect", "the victim".
-- PERSON: use full personal names when available (e.g. "John Smith", "Maria Rodriguez")
-- ORGANIZATION: full organization or company names (e.g. "Acme Corporation", "Deutsche Bank AG")
-- LOCATION: specific named places (e.g. "New York Office", "Warehouse 5 Dock Road")
-- EVENT: specific identified events (e.g. "Board Meeting Jan 5 2024", "Wire Transfer #4421")
-- ASSET: specific physical or digital assets (e.g. "Server Room B", "Vehicle VIN-12345")
-- FINANCIAL_INSTRUMENT: specific accounts, transactions or funds (e.g. "Account #12345", "Wire $50,000 to Cayman")
-- If you cannot identify any specific named entities, return empty arrays.
-
-Rules for relationships:
-- Only create a relationship where BOTH entity names appear in your entities list above.
-- Use specific relation labels: WORKS_FOR, AUTHORIZED, TRANSFERRED_FUNDS_TO, OWNS, PRESENT_AT, EMPLOYED_AT, MANAGES, IMPLICATED_IN, COMMUNICATED_WITH, CONNECTED_TO, FINANCIAL_LINK, SENT, RECEIVED, WITNESSED, OPERATED`;
+Rules:
+- 2 to 8 SPECIFIC named entities only. NO generic terms ("the employee", "the bank", "the suspect").
+- PERSON: full names ("John Smith", "Maria Rodriguez")
+- ORGANIZATION: full org names ("Acme Corp", "Deutsche Bank AG")
+- LOCATION: specific places ("New York Office", "Dock Road Warehouse")
+- EVENT: specific events ("Wire Transfer #4421", "Board Meeting Jan 2024")
+- ASSET: specific assets ("Server Room B", "Vehicle VIN-12345")
+- FINANCIAL_INSTRUMENT: specific accounts/funds ("Account #12345", "Wire $50k to Cayman")
+- Relationships: ONLY between entities in your list. Use: WORKS_FOR, TRANSFERRED_FUNDS_TO, OWNS, EMPLOYED_AT, MANAGES, COMMUNICATED_WITH, CONNECTED_TO, FINANCIAL_LINK, PRESENT_AT, IMPLICATED_IN
+- Return empty arrays if no specific named entities can be identified.`;
 
   try {
-    const result = await model.generateContent(prompt);
-    const responseText = result.response.text();
+    const response = await fetch(GROQ_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "llama-3.1-8b-instant",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0,
+        max_tokens: 800,
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!response.ok) {
+      const err = await response.text();
+      console.warn("[EntityExtractor] Groq API error:", err.substring(0, 200));
+      return { entities: [], relationships: [] };
+    }
+
+    const groqData = await response.json();
+    let raw = groqData.choices?.[0]?.message?.content || "{}";
+
+    // Strip any accidental markdown fences
+    raw = raw.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
 
     let parsed;
     try {
-      parsed = JSON.parse(responseText);
+      parsed = JSON.parse(raw);
     } catch {
-      console.warn("[EntityExtractor] JSON parse failed:", responseText.substring(0, 200));
+      console.warn("[EntityExtractor] JSON parse failed:", raw.substring(0, 200));
       return { entities: [], relationships: [] };
     }
 

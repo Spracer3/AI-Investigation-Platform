@@ -283,20 +283,28 @@ caseRouter.get("/:id/graph", async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const caseId = req.params.id;
+    // CRITICAL: Ensure caseId is always a string for Neo4j consistency
+    const caseId = String(req.params.id);
+    console.log(`[GetGraph] Fetching graph for case: ${caseId}`);
 
     // ── Primary: try to fetch :Entity nodes created by entity extraction ──
     let entityNodes = [];
     let entityEdges = [];
     try {
       const nodeResult = await session.run(
-        `MATCH (e:Entity {caseId: $caseId}) RETURN e.id AS id, e.name AS name, e.type AS type`,
+        `MATCH (e:Entity {caseId: $caseId})
+         RETURN e.id AS id, e.name AS name, e.type AS type, e.evidenceTitles AS evidenceTitles`,
         { caseId }
       );
       entityNodes = nodeResult.records.map((r) => ({
         id: r.get("id"),
-        data: { label: r.get("name"), type: r.get("type") || "UNKNOWN" },
+        data: {
+          label: r.get("name"),
+          type: r.get("type") || "UNKNOWN",
+          evidenceTitles: r.get("evidenceTitles") || [],
+        },
       }));
+      console.log(`[GetGraph] Found ${entityNodes.length} entity nodes for case ${caseId}`);
 
       if (entityNodes.length > 0) {
         const edgeResult = await session.run(
@@ -315,14 +323,17 @@ caseRouter.get("/:id/graph", async (req, res) => {
             entityEdges.push({ id: key, source: fromId, target: toId, label: relType });
           }
         });
+        console.log(`[GetGraph] Found ${entityEdges.length} entity edges for case ${caseId}`);
         return res.status(200).json({ nodes: entityNodes, edges: entityEdges, mode: "entity" });
       }
     } catch (neo4jError) {
-      console.warn("[GetGraph] Entity node fetch failed:", neo4jError.message);
+      console.warn(`[GetGraph] Entity node fetch failed for case ${caseId}:`, neo4jError.message);
     }
 
     // ── Fallback: entity nodes not available yet — show evidence nodes ──
+    console.log(`[GetGraph] No entity nodes found, fetching evidence for case ${caseId}`);
     const evidenceList = await Evidence.find({ caseId }).lean();
+    console.log(`[GetGraph] Found ${evidenceList.length} evidence items for case ${caseId}`);
     if (evidenceList.length === 0) {
       return res.status(200).json({ nodes: [], edges: [], mode: "evidence" });
     }
@@ -381,7 +392,9 @@ caseRouter.post("/:id/graph/suggest", async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const caseId = req.params.id;
+    // CRITICAL: Ensure caseId is always a string for Neo4j consistency
+    const caseId = String(req.params.id);
+    console.log(`[GraphSuggest] Generating suggestions for case: ${caseId}`);
 
     // Load entity nodes from Neo4j (populated after Analyze)
     let entityNodes = [];
@@ -396,6 +409,7 @@ caseRouter.post("/:id/graph/suggest", async (req, res) => {
         name: r.get("name"),
         type: r.get("type"),
       }));
+      console.log(`[GraphSuggest] Found ${entityNodes.length} entity nodes for case ${caseId}`);
 
       if (entityNodes.length >= 2) {
         const edgeResult = await session.run(
@@ -532,7 +546,9 @@ caseRouter.post("/:id/graph/suggest/apply", async (req, res) => {
       return res.status(400).json({ error: "Missing fromId, toId, or relation" });
     }
 
-    const caseId = req.params.id;
+    // CRITICAL: Ensure caseId is always a string for Neo4j consistency
+    const caseId = String(req.params.id);
+    console.log(`[GraphApply] Applying link for case ${caseId}: ${fromId} --[${relation}]--> ${toId}`);
 
     // Verify both nodes belong to this case (Entity first, then Evidence fallback)
     const verifyResult = await session.run(
@@ -542,8 +558,20 @@ caseRouter.post("/:id/graph/suggest/apply", async (req, res) => {
       { fromId, toId }
     ).catch(() => null);
 
+    // Verify nodes belong to the correct case
+    if (verifyResult && verifyResult.records.length > 0) {
+      const aCaseId = String(verifyResult.records[0].get("aCaseId"));
+      const bCaseId = String(verifyResult.records[0].get("bCaseId"));
+      
+      if (aCaseId !== caseId || bCaseId !== caseId) {
+        console.error(`[GraphApply] Case mismatch! Node caseIds: ${aCaseId}, ${bCaseId} vs requested: ${caseId}`);
+        return res.status(400).json({ error: "Nodes do not belong to this case" });
+      }
+    }
+
     // If node IDs not found in Neo4j, fall back to legacy evidence linking
     if (!verifyResult || verifyResult.records.length === 0) {
+      console.log(`[GraphApply] Nodes not found in Neo4j, checking evidence for case ${caseId}`);
       const evidenceList = await Evidence.find({ caseId }).lean();
       const findByGraphId = (gid) =>
         evidenceList.find((e) => e.neo4jId === gid || e._id.toString() === gid);
@@ -559,11 +587,13 @@ caseRouter.post("/:id/graph/suggest/apply", async (req, res) => {
       if (!evFrom.neo4jId && neo4jFromId) await Evidence.findByIdAndUpdate(evFrom._id, { neo4jId: neo4jFromId });
       if (!evTo.neo4jId && neo4jToId) await Evidence.findByIdAndUpdate(evTo._id, { neo4jId: neo4jToId });
       await linkNodes(neo4jFromId, neo4jToId, relation);
+      console.log(`[GraphApply] Applied evidence link for case ${caseId}`);
       return res.status(200).json({ message: "Link applied", fromId, toId });
     }
 
     // Link the entity (or evidence) nodes by their IDs
     await linkById(fromId, toId, relation);
+    console.log(`[GraphApply] Applied entity link for case ${caseId}`);
     res.status(200).json({ message: "Link applied", fromId, toId });
   } catch (error) {
     console.error("Apply link error:", error);

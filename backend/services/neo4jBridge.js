@@ -11,17 +11,19 @@ export async function createNode(evidenceTitle, caseId) {
  */
 export async function ensureNode(evidenceTitle, caseId, existingId = null) {
   const session = driver.session();
+  // CRITICAL: Ensure caseId is always a string for consistency
+  const caseIdString = String(caseId);
   try {
     const id = existingId || uuidv4();
     await session.run(
       `MERGE (e:Evidence {id: $id})
        SET e.name = $name, e.caseId = $caseId`,
-      { id, name: evidenceTitle, caseId }
+      { id, name: evidenceTitle, caseId: caseIdString }
     );
-    console.log(`[Neo4j] Ensured node: ${evidenceTitle} (ID: ${id}) for case: ${caseId}`);
+    console.log(`[Neo4j] Ensured node: ${evidenceTitle} (ID: ${id}) for case: ${caseIdString}`);
     return id;
   } catch (err) {
-    console.error("[Neo4j] ensureNode error:", err.message);
+    console.error(`[Neo4j] ensureNode error for case ${caseIdString}:`, err.message);
     return null;
   } finally {
     await session.close();
@@ -51,23 +53,32 @@ export async function linkNodes(fromNeo4jId, toNeo4jId, relation) {
 /**
  * Create or merge an :Entity node keyed by name+caseId.
  * Same entity name in the same case always maps to ONE node (deduplicates across evidence docs).
+ * evidenceTitle is appended to the node's evidenceTitles array so we know which docs mention it.
  */
-export async function ensureEntityNode(name, type, caseId) {
+export async function ensureEntityNode(name, type, caseId, evidenceTitle = null) {
   const session = driver.session();
+  // CRITICAL: Ensure caseId is always a string for consistency
+  const caseIdString = String(caseId);
   try {
     const newId = uuidv4();
     const result = await session.run(
       `MERGE (e:Entity {name: $name, caseId: $caseId})
-       ON CREATE SET e.id = $id, e.type = $type, e.createdAt = datetime()
-       ON MATCH SET e.type = $type
+       ON CREATE SET e.id = $id, e.type = $type, e.createdAt = datetime(),
+                     e.evidenceTitles = CASE WHEN $evidenceTitle IS NOT NULL THEN [$evidenceTitle] ELSE [] END
+       ON MATCH SET  e.type = $type,
+                     e.evidenceTitles = CASE
+                       WHEN $evidenceTitle IS NOT NULL AND NOT $evidenceTitle IN coalesce(e.evidenceTitles, [])
+                       THEN coalesce(e.evidenceTitles, []) + [$evidenceTitle]
+                       ELSE coalesce(e.evidenceTitles, [])
+                     END
        RETURN e.id AS id`,
-      { name, type, caseId, id: newId }
+      { name, type, caseId: caseIdString, id: newId, evidenceTitle }
     );
     const id = result.records[0]?.get("id");
-    console.log(`[Neo4j] Ensured Entity: "${name}" (${type}) → ${id}`);
+    console.log(`[Neo4j] Ensured Entity: "${name}" (${type}) for case ${caseIdString} → ${id}`);
     return id;
   } catch (err) {
-    console.error("[Neo4j] ensureEntityNode error:", err.message);
+    console.error(`[Neo4j] ensureEntityNode error for case ${caseIdString}:`, err.message);
     return null;
   } finally {
     await session.close();
@@ -79,17 +90,19 @@ export async function ensureEntityNode(name, type, caseId) {
  */
 export async function linkEntityNodes(fromName, toName, relation, caseId) {
   const session = driver.session();
+  // CRITICAL: Ensure caseId is always a string for consistency
+  const caseIdString = String(caseId);
   try {
     await session.run(
       `MATCH (a:Entity {name: $fromName, caseId: $caseId})
        MATCH (b:Entity {name: $toName, caseId: $caseId})
        MERGE (a)-[r:RELATION {type: $relation}]->(b)
        ON CREATE SET r.createdAt = datetime()`,
-      { fromName, toName, relation, caseId }
+      { fromName, toName, relation, caseId: caseIdString }
     );
-    console.log(`[Neo4j] Linked entities: "${fromName}" --[${relation}]--> "${toName}"`);
+    console.log(`[Neo4j] Linked entities in case ${caseIdString}: "${fromName}" --[${relation}]--> "${toName}"`);
   } catch (err) {
-    console.error("[Neo4j] linkEntityNodes error:", err.message);
+    console.error(`[Neo4j] linkEntityNodes error for case ${caseIdString}:`, err.message);
   } finally {
     await session.close();
   }
@@ -121,15 +134,17 @@ export async function linkById(fromId, toId, relation) {
  */
 export async function deleteAllCaseEntities(caseId) {
   const session = driver.session();
+  // CRITICAL: Ensure caseId is always a string for consistency
+  const caseIdString = String(caseId);
   try {
     const result = await session.run(
       `MATCH (e:Entity {caseId: $caseId}) DETACH DELETE e RETURN count(e) AS deleted`,
-      { caseId }
+      { caseId: caseIdString }
     );
     const deleted = result.records[0]?.get("deleted")?.toNumber?.() ?? 0;
-    console.log(`[Neo4j] Deleted ${deleted} entity nodes for case ${caseId}`);
+    console.log(`[Neo4j] Deleted ${deleted} entity nodes for case ${caseIdString}`);
   } catch (err) {
-    console.error("[Neo4j] deleteAllCaseEntities error:", err.message);
+    console.error(`[Neo4j] deleteAllCaseEntities error for case ${caseIdString}:`, err.message);
   } finally {
     await session.close();
   }

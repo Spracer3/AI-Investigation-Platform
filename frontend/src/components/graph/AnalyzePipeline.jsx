@@ -48,11 +48,11 @@ export default function AnalyzePipeline({ status, onDone }) {
 
   return (
     <div className="absolute inset-0 bg-gray-950/92 backdrop-blur-sm flex items-center justify-center z-20 rounded-lg">
-      <div className="bg-gray-800 border border-gray-600 rounded-2xl p-6 w-[380px] shadow-2xl">
+        <div className="bg-gray-800 border border-gray-600 rounded-2xl p-6 w-96 shadow-2xl">
         {/* Header */}
         <div className="flex items-center gap-3 mb-5">
           <div
-            className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               isComplete
                 ? "bg-green-400"
                 : isError
@@ -88,11 +88,11 @@ export default function AnalyzePipeline({ status, onDone }) {
                 }`}
               >
                 {/* Icon / spinner / check */}
-                <div className="flex-shrink-0 mt-0.5">
+                <div className="shrink-0 mt-0.5">
                   {isDone ? (
                     <CheckCircle size={15} className="text-green-400" />
                   ) : isActive ? (
-                    <div className="w-[15px] h-[15px] border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                    <div className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
                   ) : (
                     <Icon size={15} className="text-gray-500" />
                   )}
@@ -124,7 +124,7 @@ export default function AnalyzePipeline({ status, onDone }) {
           {/* Error state */}
           {isError && (
             <div className="flex items-start gap-3 px-3 py-2.5 rounded-xl bg-red-950/50 border border-red-700/60">
-              <AlertCircle size={15} className="text-red-400 flex-shrink-0 mt-0.5" />
+              <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs font-medium text-red-300">Analysis failed</p>
                 {status.detail && (

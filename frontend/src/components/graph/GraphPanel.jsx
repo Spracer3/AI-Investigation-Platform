@@ -38,14 +38,16 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
     enabled: isAnalyzing,
     refetchInterval: (query) => {
       const phase = query.state.data?.phase;
-      if (!phase || phase === "idle" || phase === "complete" || phase === "error") return false;
+      // Only stop when job definitively finished — keep polling through "idle"
+      // (job might not have been picked up by the queue processor yet)
+      if (phase === "complete" || phase === "error") return false;
       return 2000;
     },
   });
 
-  // Refetch graph when job completes
+  // Refetch graph when job completes (guard: only if we're actually analyzing)
   useEffect(() => {
-    if (pipelineStatus?.phase === "complete") {
+    if (pipelineStatus?.phase === "complete" && isAnalyzing) {
       refetchGraph();
     }
   }, [pipelineStatus?.phase]);
@@ -107,6 +109,8 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
   });
 
   const handleAnalyzeClick = () => {
+    // Clear stale status from any previous run so the new pipeline starts fresh
+    queryClient.removeQueries({ queryKey: ["graphStatus", caseId] });
     setIsAnalyzing(true);
     onAnalyzeCase?.();
   };
@@ -181,7 +185,12 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
         {/* Pipeline overlay — shown while analyzing */}
         {isAnalyzing && (
           <AnalyzePipeline
-            status={pipelineStatus}
+            status={
+              // Normalize "idle" (job not picked up yet) to look like queued step 1
+              !pipelineStatus || pipelineStatus.phase === "idle"
+                ? { phase: "queued", step: 1, detail: "Waiting for job to start..." }
+                : pipelineStatus
+            }
             onDone={() => {
               setIsAnalyzing(false);
               refetchGraph();
@@ -253,14 +262,38 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
           <h3 className="font-semibold text-white mb-2">Node Information</h3>
 
           {selectedNodeId ? (
+            (() => {
+              const selNode = nodes.find((n) => n.id === selectedNodeId);
+              return (
             <>
-              <div className="mb-3 p-2 bg-gray-700 rounded">
+              <div className="mb-3 p-2 bg-gray-700 rounded space-y-1">
                 <p className="text-sm text-gray-300">
                   Selected:{" "}
                   <span className="text-indigo-400 font-bold">
-                    {nodes.find((n) => n.id === selectedNodeId)?.data?.label || "Unknown"}
+                    {selNode?.data?.label || "Unknown"}
                   </span>
                 </p>
+                {selNode?.data?.type && selNode.data.type !== "DOCUMENT" && (
+                  <p className="text-xs text-gray-400">
+                    Type:{" "}
+                    <span className="text-purple-300 font-medium">{selNode.data.type}</span>
+                  </p>
+                )}
+                {selNode?.data?.evidenceTitles?.length > 0 && (
+                  <div>
+                    <p className="text-xs text-gray-400 mb-1">Found in:</p>
+                    <div className="flex flex-wrap gap-1">
+                      {selNode.data.evidenceTitles.map((title, i) => (
+                        <span
+                          key={i}
+                          className="text-xs bg-gray-600 text-gray-200 px-1.5 py-0.5 rounded leading-tight"
+                        >
+                          {title}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button
@@ -309,6 +342,8 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
                 </div>
               )}
             </>
+              );
+            })()
           ) : (
             <p className="text-xs text-gray-400">Select a node to view details</p>
           )}

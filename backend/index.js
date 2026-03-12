@@ -1,5 +1,5 @@
+import "./loadEnv.js"; // Must be first — loads .env before any other module reads process.env
 import express from "express";
-import dotenv from "dotenv";
 import ConnectDB from "./config/Db.js";
 import AuthRouter from "./routes/auth.routes.js";
 import cors from "cors";
@@ -8,7 +8,6 @@ import caseRouter from "./routes/cases.routes.js";
 import evidenceRouter from "./routes/evidence.routes.js";
 import cookieParser from "cookie-parser";
 
-dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 

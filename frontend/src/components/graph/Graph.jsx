@@ -1,3 +1,4 @@
+import { useRef, useEffect } from "react";
 import CytoscapeComponent from "react-cytoscapejs";
 import cytoscape from "cytoscape";
 
@@ -26,8 +27,17 @@ export default function Graph({
   highlightedNodeIds = [],
   highlightedEdgeIds = [],
 }) {
+  const cyRef = useRef(null);
   const highlightedNodeSet = new Set(highlightedNodeIds || []);
   const highlightedEdgeSet = new Set(highlightedEdgeIds || []);
+
+  // Re-run layout every time nodes or edges are replaced (e.g. after Analyze refetch)
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || cy.nodes().length === 0) return;
+    cy.layout({ name: "cose", animate: false, fit: true, padding: 30 }).run();
+    setTimeout(() => cy.fit(undefined, 30), 80);
+  }, [nodes, edges]);
 
   const elements = [
     ...(nodes || []).map((n) => ({
@@ -71,7 +81,7 @@ export default function Graph({
     <div style={{ width: "100%", height: "100%" }}>
       <CytoscapeComponent
         cy={(cy) => {
-          setTimeout(() => cy.fit(undefined, 30), 0);
+          cyRef.current = cy;
           if (!cy.scratch("_nodeTapBound")) {
             cy.scratch("_nodeTapBound", true);
             cy.on("tap", "node", (evt) => {

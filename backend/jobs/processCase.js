@@ -1,4 +1,3 @@
-import Queue from "bull";
 import Evidence from "../models/Evidence.js";
 import { extractText } from "../services/textExtractor.js";
 import { extractEntities } from "../services/entityExtractor.js";
@@ -22,34 +21,38 @@ function setProgress(caseId, phase, step, message, detail = "") {
   console.log(`[Pipeline][${caseId}] ${step}/5 ${phase}: ${detail || message}`);
 }
 
-const caseGraphQueue = new Queue("case-graph-processing", process.env.REDIS_URL || "redis://localhost:6379", {
-  defaultJobOptions: {
-    attempts: 2,
-    backoff: {
-      type: "fixed",
-      delay: 5000,
-    },
-  },
-});
-
-caseGraphQueue.process(async (job) => {
-  const { caseId } = job.data;
-  console.log(`[ProcessCase] Starting entity extraction for case: ${caseId}`);
-  setProgress(caseId, "queued", 1, "Analysis queued", "Loading evidence from database...");
+// ─────────────────── Core pipeline ────────────────────────────────────────────
+async function runPipeline(caseId) {
+  // CRITICAL: Ensure caseId is always a string for Neo4j consistency
+  const caseIdString = String(caseId);
+  console.log(`[ProcessCase] Starting entity extraction for case: ${caseIdString}`);
+  setProgress(caseIdString, "queued", 1, "Analysis queued", "Loading evidence from database...");
 
   try {
-    // Load all evidence for the case
-    let evidence = await Evidence.find({ caseId }).lean();
-    console.log(`[ProcessCase] Found ${evidence.length} evidence items`);
+    // Load all evidence for the case - MongoDB will handle ObjectId conversion
+    let evidence = await Evidence.find({ caseId: caseIdString }).lean();
+    console.log(`[ProcessCase] Found ${evidence.length} evidence items for caseId: ${caseIdString}`);
+    
+    // Validate all evidence belongs to this case
+    const wrongCaseEvidence = evidence.filter(ev => String(ev.caseId) !== caseIdString);
+    if (wrongCaseEvidence.length > 0) {
+      console.error(`[ProcessCase] ERROR: Found ${wrongCaseEvidence.length} evidence items with wrong caseId!`);
+      wrongCaseEvidence.forEach(ev => {
+        console.error(`  - Evidence "${ev.title}" has caseId: ${ev.caseId} (expected: ${caseIdString})`);
+      });
+      // Filter out wrong evidence
+      evidence = evidence.filter(ev => String(ev.caseId) === caseIdString);
+      console.log(`[ProcessCase] Filtered to ${evidence.length} correct evidence items`);
+    }
 
     if (evidence.length === 0) {
-      setProgress(caseId, "complete", 5, "Analysis complete!", "No evidence to process.");
-      return { success: true, caseId, evidenceCount: 0, entitiesFound: 0 };
+      setProgress(caseIdString, "complete", 5, "Analysis complete!", "No evidence to process.");
+      return { success: true, caseId: caseIdString, evidenceCount: 0, entitiesFound: 0 };
     }
 
     // ── PHASE 2: Extract text from files ─────────────────────────────────────
-    setProgress(caseId, "registering", 2, "Extracting text from evidence", `Reading ${evidence.length} file(s)...`);
-    console.log("[ProcessCase] TEXT EXTRACTION PHASE");
+    setProgress(caseIdString, "registering", 2, "Extracting text from evidence", `Reading ${evidence.length} file(s)...`);
+    console.log(`[ProcessCase] TEXT EXTRACTION PHASE for case ${caseIdString}`);
     for (let i = 0; i < evidence.length; i++) {
       if (!evidence[i].extractedText) {
         try {
@@ -64,11 +67,12 @@ caseGraphQueue.process(async (job) => {
     }
 
     // ── PHASE 3: Clean up old entity nodes then create fresh entity nodes ────
-    setProgress(caseId, "extracting", 3, "Mining entities from evidence", `AI identifying people, places & organizations...`);
-    console.log("[ProcessCase] ENTITY CLEANUP + EXTRACTION PHASE");
+    setProgress(caseIdString, "extracting", 3, "Mining entities from evidence", `AI identifying people, places & organizations...`);
+    console.log(`[ProcessCase] ENTITY CLEANUP + EXTRACTION PHASE for case ${caseIdString}`);
 
     // Remove all existing Entity nodes for this case (clean slate on re-run)
-    await deleteAllCaseEntities(caseId);
+    await deleteAllCaseEntities(caseIdString);
+    console.log(`[ProcessCase] Deleted old entity nodes for case ${caseIdString}`);
 
     let totalEntities = 0;
     let totalRelationships = 0;
@@ -79,7 +83,7 @@ caseGraphQueue.process(async (job) => {
     for (let i = 0; i < evidence.length; i++) {
       const ev = evidence[i];
       setProgress(
-        caseId,
+        caseIdString,
         "extracting",
         3,
         "Mining entities from evidence",
@@ -91,17 +95,13 @@ caseGraphQueue.process(async (job) => {
         totalEntities += entities.length;
         totalRelationships += relationships.length;
         console.log(
-          `[ProcessCase] Extracted ${entities.length} entities from: ${ev.title}`
+          `[ProcessCase] Case ${caseIdString}: Extracted ${entities.length} entities from: ${ev.title}`
         );
 
-        // Create entity nodes in Neo4j — MERGE deduplicates same name+caseId across docs
+        // Create entity nodes — pass evidenceTitle so nodes record which docs they came from
+        // CRITICAL: Always use caseIdString to ensure consistency
         for (const entity of entities) {
-          await ensureEntityNode(entity.name, entity.type, caseId);
-        }
-
-        // Small delay to respect Gemini rate limits (15 req/min)
-        if (i < evidence.length - 1) {
-          await new Promise((r) => setTimeout(r, 1200));
+          await ensureEntityNode(entity.name, entity.type, caseIdString, ev.title);
         }
       } catch (err) {
         console.warn(`[ProcessCase] Entity extraction failed for ${ev.title}:`, err.message);
@@ -111,27 +111,28 @@ caseGraphQueue.process(async (job) => {
 
     // ── PHASE 4: Create entity relationships ────────────────────────────────
     setProgress(
-      caseId,
+      caseIdString,
       "detecting",
       4,
       "Building relationship graph",
       `Creating ${totalRelationships} entity connection(s)...`
     );
-    console.log("[ProcessCase] RELATIONSHIP CREATION PHASE");
+    console.log(`[ProcessCase] RELATIONSHIP CREATION PHASE for case ${caseIdString}`);
 
     for (const { entities, relationships } of extractedData) {
       const entityNames = new Set(entities.map((e) => e.name));
       for (const rel of relationships) {
         // Only link entities that were actually extracted (both sides must exist in Neo4j)
+        // CRITICAL: Always use caseIdString to ensure relationships are case-specific
         if (entityNames.has(rel.from) && entityNames.has(rel.to)) {
-          await linkEntityNodes(rel.from, rel.to, rel.relation, caseId);
+          await linkEntityNodes(rel.from, rel.to, rel.relation, caseIdString);
         }
       }
     }
 
-    console.log(`[ProcessCase] Analysis complete — ${totalEntities} entities, ${totalRelationships} relationships`);
+    console.log(`[ProcessCase] Analysis complete for case ${caseIdString} — ${totalEntities} entities, ${totalRelationships} relationships`);
     setProgress(
-      caseId,
+      caseIdString,
       "complete",
       5,
       "Analysis complete!",
@@ -139,25 +140,26 @@ caseGraphQueue.process(async (job) => {
     );
     return {
       success: true,
-      caseId,
+      caseId: caseIdString,
       evidenceCount: evidence.length,
       entitiesFound: totalEntities,
       relationshipsFound: totalRelationships,
     };
   } catch (err) {
-    setProgress(caseId, "error", 0, "Analysis failed", err.message);
-    console.error(`[ProcessCase] Fatal error for case ${caseId}:`, err);
+    setProgress(caseIdString, "error", 0, "Analysis failed", err.message);
+    console.error(`[ProcessCase] Fatal error for case ${caseIdString}:`, err);
     throw err;
-  }
-});
-
-export async function addCaseGraphJob(caseId) {
-  try {
-    await caseGraphQueue.add({ caseId }, { removeOnComplete: true });
-    console.log(`[ProcessCase] Job queued for case: ${caseId}`);
-  } catch (err) {
-    console.error(`[ProcessCase] Failed to queue job:`, err.message);
   }
 }
 
-export { caseGraphQueue };
+// Run the pipeline in the next event-loop tick so the HTTP response is sent first.
+// No Redis/Bull dependency — this is reliable in all environments.
+export function addCaseGraphJob(caseId) {
+  setImmediate(() => {
+    runPipeline(caseId).catch((e) => {
+      setProgress(caseId, "error", 0, "Analysis failed", e.message);
+      console.error(`[ProcessCase] Pipeline error for ${caseId}:`, e.message);
+    });
+  });
+  console.log(`[ProcessCase] Pipeline scheduled for case: ${caseId}`);
+}
