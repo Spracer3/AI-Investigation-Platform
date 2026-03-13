@@ -1,171 +1,97 @@
-import { Clock, Database, FileText, Cpu, CheckCircle, AlertCircle, GitBranch } from "lucide-react";
-
-const STEPS = [
-  {
-    phase: "queued",
-    step: 1,
-    label: "Loading evidence",
-    sub: "Fetching case evidence from database",
-    icon: Clock,
-  },
-  {
-    phase: "registering",
-    step: 2,
-    label: "Extracting text from files",
-    sub: "Reading content from uploaded evidence",
-    icon: FileText,
-  },
-  {
-    phase: "extracting",
-    step: 3,
-    label: "Mining entities with AI",
-    sub: "Identifying people, places & organizations",
-    icon: Database,
-  },
-  {
-    phase: "detecting",
-    step: 4,
-    label: "Building relationship graph",
-    sub: "Creating entity connection network",
-    icon: Cpu,
-  },
-  {
-    phase: "complete",
-    step: 5,
-    label: "Graph ready!",
-    sub: "Investigation map has been updated",
-    icon: GitBranch,
-  },
-];
+import { Clock, Database, FileText, Cpu, CheckCircle2, AlertCircle, GitBranch, Loader2 } from "lucide-react";
 
 export default function AnalyzePipeline({ status, onDone }) {
   if (!status || status.phase === "idle") return null;
 
-  const currentStep = status.step || 0;
+  const steps = [
+    { phase: "queued", label: "Queued", sub: "Waiting for resources..." },
+    { phase: "registering", label: "Ingesting", sub: "Reading file contents..." },
+    { phase: "extracting", label: "Extracting", sub: "Identifying entities..." },
+    { phase: "detecting", label: "Connecting", sub: "Building relationships..." },
+    { phase: "complete", label: "Finalizing", sub: "Graph structure ready." },
+  ];
+
+  const currentStepIndex = steps.findIndex(s => s.phase === status.phase);
+  // If phase is not found (e.g. error), use -1 or handle appropriately. 
+  // status.step usually comes from backend (1-5). Let's use that if available.
+  const activeStep = status.step || (currentStepIndex + 1);
+  
   const isComplete = status.phase === "complete";
   const isError = status.phase === "error";
-  const progress = isComplete ? 100 : Math.round((currentStep / 5) * 100);
 
   return (
-    <div className="absolute inset-0 bg-gray-950/92 backdrop-blur-sm flex items-center justify-center z-20 rounded-lg">
-        <div className="bg-gray-800 border border-gray-600 rounded-2xl p-6 w-96 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-5">
-          <div
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              isComplete
-                ? "bg-green-400"
-                : isError
-                ? "bg-red-400"
-                : "bg-indigo-400 animate-pulse"
-            }`}
-          />
-          <h2 className="text-white font-semibold text-sm">
-            {isComplete
-              ? "Analysis Complete!"
-              : isError
-              ? "Analysis Failed"
-              : "Analyzing Case Evidence..."}
-          </h2>
-        </div>
-
-        {/* Steps */}
-        <div className="space-y-2 mb-5">
-          {STEPS.map((s) => {
-            const isDone = currentStep > s.step || (isComplete && s.step <= 5);
-            const isActive = currentStep === s.step && !isComplete && !isError;
-            const Icon = s.icon;
-
-            return (
-              <div
-                key={s.phase}
-                className={`flex items-start gap-3 px-3 py-2.5 rounded-xl transition-all duration-300 ${
-                  isActive
-                    ? "bg-indigo-950/60 border border-indigo-700/60"
-                    : isDone
-                    ? "opacity-75"
-                    : "opacity-25"
-                }`}
-              >
-                {/* Icon / spinner / check */}
-                <div className="shrink-0 mt-0.5">
-                  {isDone ? (
-                    <CheckCircle size={15} className="text-green-400" />
-                  ) : isActive ? (
-                    <div className="w-3.5 h-3.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Icon size={15} className="text-gray-500" />
-                  )}
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+      <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden relative group">
+        
+        {/* Ambient Glow */}
+        <div className={`absolute top-0 left-0 w-full h-1 ${isError ? 'bg-red-500' : isComplete ? 'bg-emerald-500' : 'bg-indigo-500 animate-pulse'}`} />
+        
+        <div className="p-6 space-y-6">
+            <div className="text-center space-y-1">
+                <div className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center mb-3 ${
+                    isError ? 'bg-red-500/10 text-red-500' : 
+                    isComplete ? 'bg-emerald-500/10 text-emerald-500' : 
+                    'bg-indigo-500/10 text-indigo-500'
+                }`}>
+                    {isError ? <AlertCircle size={24} /> : 
+                     isComplete ? <CheckCircle2 size={24} /> : 
+                     <Loader2 size={24} className="animate-spin" />}
                 </div>
-
-                {/* Label */}
-                <div className="flex-1 min-w-0">
-                  <p
-                    className={`text-xs font-medium leading-tight ${
-                      isDone
-                        ? "text-green-300"
-                        : isActive
-                        ? "text-white"
-                        : "text-gray-500"
-                    }`}
-                  >
-                    {s.label}
-                  </p>
-                  {(isDone || isActive) && (
-                    <p className="text-xs text-gray-400 mt-0.5 leading-snug">
-                      {isActive && status.detail ? status.detail : s.sub}
-                    </p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Error state */}
-          {isError && (
-            <div className="flex items-start gap-3 px-3 py-2.5 rounded-xl bg-red-950/50 border border-red-700/60">
-              <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs font-medium text-red-300">Analysis failed</p>
-                {status.detail && (
-                  <p className="text-xs text-red-400 mt-0.5 truncate">{status.detail}</p>
-                )}
-              </div>
+                <h2 className="text-lg font-bold text-white tracking-tight">
+                    {isError ? "Analysis Failed" : isComplete ? "Analysis Complete" : "Processing Evidence"}
+                </h2>
+                <p className="text-xs text-slate-400 font-mono">
+                    {status.detail || (isError ? "An error occurred during processing." : "AI engine is analyzing case data...")}
+                </p>
             </div>
-          )}
+
+            <div className="space-y-3 relative">
+                {/* Connector Line */}
+                <div className="absolute left-[19px] top-3 bottom-3 w-0.5 bg-slate-800 -z-10" />
+
+                {steps.map((s, idx) => {
+                    const stepNum = idx + 1;
+                    const isDone = activeStep > stepNum || isComplete;
+                    const isActive = activeStep === stepNum && !isComplete && !isError;
+
+                    return (
+                        <div key={s.phase} className={`flex items-center gap-4 p-2 rounded-lg transition-colors ${isActive ? 'bg-slate-800/50' : ''}`}>
+                            <div className={`w-10 h-10 rounded-full flex items-center justify-center border-2 shrink-0 transition-all ${
+                                isDone ? 'bg-emerald-500 border-emerald-500 text-slate-900' :
+                                isActive ? 'bg-indigo-500/20 border-indigo-500 text-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.3)]' :
+                                isError && isActive ? 'bg-red-500/20 border-red-500 text-red-400' :
+                                'bg-slate-900 border-slate-700 text-slate-600'
+                            }`}>
+                                {isDone ? <CheckCircle2 size={16} /> : 
+                                 isActive ? <span className="text-xs font-bold animate-pulse">{stepNum}</span> :
+                                 <span className="text-xs font-bold">{stepNum}</span>}
+                            </div>
+                            <div>
+                                <p className={`text-sm font-bold ${
+                                    isDone ? 'text-emerald-400' :
+                                    isActive ? 'text-indigo-300' :
+                                    'text-slate-500'
+                                }`}>{s.label}</p>
+                                <p className="text-[10px] text-slate-500 uppercase tracking-wider">{s.sub}</p>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+
+            {(isComplete || isError) && (
+                <button
+                    onClick={onDone}
+                    className={`w-full py-3 rounded-xl font-bold text-sm tracking-wide uppercase transition-all active:scale-95 ${
+                        isComplete 
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-900 shadow-lg shadow-emerald-500/20' 
+                        : 'bg-slate-800 hover:bg-slate-700 text-white'
+                    }`}
+                >
+                    {isComplete ? "Review Knowledge Graph" : "Dismiss"}
+                </button>
+            )}
         </div>
-
-        {/* Progress bar */}
-        <div className="h-1 bg-gray-700 rounded-full overflow-hidden mb-4">
-          <div
-            className={`h-full rounded-full transition-all duration-700 ${
-              isComplete ? "bg-green-500" : isError ? "bg-red-500" : "bg-indigo-500"
-            }`}
-            style={{ width: `${isError ? 100 : progress}%` }}
-          />
-        </div>
-
-        {/* Step counter / message */}
-        {!isComplete && !isError && (
-          <p className="text-xs text-gray-500 text-center mb-4">
-            Step {currentStep} of 5
-            {status.detail ? ` · ${status.detail}` : ""}
-          </p>
-        )}
-
-        {/* Action button */}
-        {(isComplete || isError) && (
-          <button
-            onClick={onDone}
-            className={`w-full py-2 rounded-lg text-sm font-medium transition ${
-              isComplete
-                ? "bg-green-600 hover:bg-green-700 text-white"
-                : "bg-gray-700 hover:bg-gray-600 text-gray-200"
-            }`}
-          >
-            {isComplete ? "View Graph →" : "Close"}
-          </button>
-        )}
       </div>
     </div>
   );

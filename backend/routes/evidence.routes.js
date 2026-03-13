@@ -7,6 +7,8 @@ import Case from "../models/Case.js";
 import cloudinary from "../config/cloudinary.js";
 import { cleanupEntitiesForDeletedEvidence } from "../services/neo4jBridge.js";
 
+import { getIO } from "../socket/socketServer.js";
+
 const evidenceRouter = express.Router();
 
 evidenceRouter.use(isAuth);
@@ -114,6 +116,21 @@ evidenceRouter.post("/:caseId/evidence", evidenceUpload, async (req, res) => {
     });
 
     await newEvidence.save();
+
+    const io = getIO();
+    if (io) {
+      io.to(`case:${caseId}`).emit("evidence:update", {
+        action: "added",
+        evidence: {
+          _id: newEvidence._id,
+          title: newEvidence.title,
+          type: newEvidence.type,
+          addedBy: newEvidence.addedBy,
+          createdAt: newEvidence.createdAt,
+        },
+      });
+    }
+
     res.status(201).json(newEvidence);
   } catch (error) {
     console.error("[Evidence] Create error:", error);
@@ -230,6 +247,14 @@ evidenceRouter.delete("/:id", async (req, res) => {
     const caseId = String(evidence.caseId);
 
     if (evidence.cloudinaryPublicId) {
+    const io = getIO();
+    if (io) {
+      io.to(`case:${caseId}`).emit("evidence:update", {
+        action: "deleted",
+        evidence: { _id: req.params.id },
+      });
+    }
+
       try {
         await cloudinary.uploader.destroy(evidence.cloudinaryPublicId, {
           resource_type: evidence.cloudinaryResourceType || "raw",

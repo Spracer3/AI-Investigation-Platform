@@ -8,15 +8,17 @@ import {
   findHiddenConnections,
   askGraph,
   getGraphStatus,
+  suggestNextSteps,
 } from "../../api/graph";
 import Graph from "./Graph";
 import AnalyzePipeline from "./AnalyzePipeline";
-import { GitBranch, Send, Loader, RefreshCw } from "lucide-react";
+import { GitBranch, Send, Loader, RefreshCw, BrainCircuit } from "lucide-react";
 
 const GraphPanel = ({ caseId, onAnalyzeCase }) => {
   const queryClient = useQueryClient();
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
+  const [nextSteps, setNextSteps] = useState([]);
   const [highlightedNodeIds, setHighlightedNodeIds] = useState([]);
   const [highlightedEdgeIds, setHighlightedEdgeIds] = useState([]);
   const [askText, setAskText] = useState("");
@@ -106,6 +108,18 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
     onError: () => {
       toast.error("Failed to process question");
     },
+  });
+
+  // Next Steps Mutation
+  const nextStepsMutation = useMutation({
+    mutationFn: () => suggestNextSteps(caseId),
+    onSuccess: (data) => {
+      setNextSteps(data.steps || []);
+      toast.success("Generated investigative next steps");
+    },
+    onError: () => {
+      toast.error("Failed to generate next steps");
+    }
   });
 
   const handleAnalyzeClick = () => {
@@ -346,6 +360,38 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
             })()
           ) : (
             <p className="text-xs text-gray-400">Select a node to view details</p>
+          )}
+        </div>
+
+        {/* Section: AI Next Steps */}
+        <div className="bg-gray-800 rounded-lg border border-gray-700 p-4 mb-4">
+          <div className="flex items-center justify-between mb-3">
+             <h3 className="font-semibold text-white flex items-center gap-2">
+               <BrainCircuit size={18} className="text-emerald-400" />
+               AI Suggested Next Steps
+             </h3>
+             <button 
+                onClick={() => nextStepsMutation.mutate()}
+                disabled={nextStepsMutation.isPending}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1 rounded transition-colors disabled:opacity-50"
+             >
+               {nextStepsMutation.isPending ? "Thinking..." : "Get Next Steps"}
+             </button>
+          </div>
+          
+          {nextSteps.length > 0 ? (
+            <ul className="space-y-2 mt-2">
+              {nextSteps.map((step, idx) => (
+                <li key={idx} className="bg-gray-700/50 p-2 rounded text-xs text-gray-300 border border-gray-600/50 flex gap-2">
+                  <span className="text-emerald-400">•</span>
+                  {step}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="text-gray-500 text-xs italic py-2">
+              Click to get AI-driven investigative leads based on the current evidence graph.
+            </div>
           )}
         </div>
 

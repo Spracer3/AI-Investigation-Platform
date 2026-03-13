@@ -38,17 +38,10 @@ const App = () => {
   return (
     <div>
       <ToastContainer
-        position="top-left"
+        position="top-right"
         hideProgressBar={true}
-        autoClose={1000}
-        theme="dark"
-        toastStyle={{
-          background: "#18181b",
-          color: "#fafafa",
-          borderRadius: "10px",
-          fontWeight: "500",
-          boxShadow: "0 4px 24px rgba(0,0,0,0.5)",
-        }}
+        autoClose={2000}
+        theme="light"
       />
       <UserDataContext />
       <Routes>

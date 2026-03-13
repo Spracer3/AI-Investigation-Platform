@@ -6,11 +6,18 @@ import cors from "cors";
 import UserRouter from "./routes/user.routes.js";
 import caseRouter from "./routes/cases.routes.js";
 import evidenceRouter from "./routes/evidence.routes.js";
+import graphRouter from "./routes/graph.routes.js";
 import debugRouter from "./routes/debug.routes.js";
 import timelineRouter from "./routes/timeline.routes.js";
 import cookieParser from "cookie-parser";
 
+import http from "http";
+import { attachSocketServer } from "./socket/socketServer.js";
+
 const app = express();
+const server = http.createServer(app);
+attachSocketServer(server);
+
 const PORT = process.env.PORT || 5000;
 
 app.use(express.json());
@@ -32,6 +39,7 @@ app.use("/api/auth", AuthRouter);
 app.use("/api/user", UserRouter);
 app.use("/api/cases", caseRouter);
 app.use("/api/evidence", evidenceRouter);
+app.use("/api/cases", graphRouter); // Mount graph routes at /api/cases to match /api/cases/:caseId/graph
 app.use("/api/debug", debugRouter);
 app.use("/api", timelineRouter);
 
@@ -42,7 +50,7 @@ app.get("/", (req, res) => {
 const startServer = async () => {
   try {
     await ConnectDB();
-    app.listen(PORT, () => {
+    server.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);
     });
   } catch (error) {

@@ -24,3 +24,6 @@ export const askGraph = (caseId, question) =>
 
 export const getGraphStatus = (caseId) =>
   api.get(`/cases/${caseId}/graph/status`).then((res) => res.data);
+
+export const suggestNextSteps = (caseId) =>
+  api.post(`/cases/${caseId}/graph/next-steps`).then((res) => res.data);

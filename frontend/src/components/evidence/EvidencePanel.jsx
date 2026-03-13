@@ -15,6 +15,7 @@ import {
   getEvidenceTags,
   deleteEvidence,
 } from "../../api/evidence";
+import { useLiveEvidence } from "../../hooks/useLiveEvidence";
 
 
 const EVIDENCE_TYPES = [
@@ -38,6 +39,9 @@ export default function EvidencePanel({
   const [selectedTags, setSelectedTags] = useState([]);
   const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
+
+  // Enable live updates
+  useLiveEvidence(caseId);
 
   // Debounced search
   const debouncedSearch = useMemo(() => {
