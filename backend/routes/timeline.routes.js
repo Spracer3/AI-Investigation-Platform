@@ -3,7 +3,7 @@ import isAuth from "../middleware/auth.middleware.js";
 import Case from "../models/Case.js";
 import TimelineEvent from "../models/TimelineEvent.js";
 import Evidence from "../models/Evidence.js";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+// import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const timelineRouter = express.Router();
 timelineRouter.use(isAuth);
@@ -78,8 +78,10 @@ timelineRouter.get("/cases/:caseId/timeline", async (req, res) => {
     const { error } = await verifyMembership(caseId, req.userId);
     if (error) return res.status(error.status).json({ message: error.message });
 
-    // Step 1: Load all TimelineEvent documents
-    const timelineEvents = await TimelineEvent.find({ caseId }).lean();
+    // Step 1: Load all TimelineEvent documents and populate evidence metadata
+    const timelineEvents = await TimelineEvent.find({ caseId })
+      .populate("evidenceIds", "title type fileUrl")
+      .lean();
 
     // Step 2: Load all Evidence documents with discoveredAt
     const evidenceItems = await Evidence.find({
@@ -96,7 +98,12 @@ timelineRouter.get("/cases/:caseId/timeline", async (req, res) => {
       eventDate: doc.eventDate.toISOString(),
       endDate: doc.endDate ? doc.endDate.toISOString() : null,
       source: doc.source || "manual",
-      evidenceIds: (doc.evidenceIds || []).map((id) => id.toString()),
+      evidence: (doc.evidenceIds || []).map((ev) => ({
+        id: ev._id.toString(),
+        title: ev.title,
+        type: ev.type,
+        fileUrl: ev.fileUrl,
+      })),
       createdBy: doc.createdBy,
       itemType: "event",
     }));
@@ -109,9 +116,14 @@ timelineRouter.get("/cases/:caseId/timeline", async (req, res) => {
       eventDate: doc.discoveredAt.toISOString(),
       endDate: null,
       source: "evidence",
-      evidenceIds: [doc._id.toString()],
+      evidence: [{
+        id: doc._id.toString(),
+        title: doc.title,
+        type: doc.type,
+        fileUrl: doc.fileUrl
+      }],
       fileUrl: doc.fileUrl || null,
-      fileType: doc.fileType || null, // Assuming fileType exists on Evidence model or extracted from url/type
+      fileType: doc.fileType || null, 
       evidenceType: doc.type,
       itemType: "evidence",
     }));
@@ -286,21 +298,12 @@ timelineRouter.post("/cases/:caseId/timeline/auto-generate", async (req, res) =>
       return res.status(400).json({ message: "No processed evidence found. Please run the analysis first to extract text." });
     }
 
-    if (!process.env.GEMINI_API_KEY) {
-      console.error("[Timeline] GEMINI_API_KEY is missing");
+    if (!process.env.GROQ_API_KEY) {
+      console.error("[Timeline] GROQ_API_KEY is missing");
       return res.status(500).json({ message: "Server configuration error: AI key missing" });
     }
 
-    // Initialize Gemini
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0,
-        maxOutputTokens: 800,
-      },
-    });
+    const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
     const generatedEvents = [];
     
@@ -328,8 +331,40 @@ Evidence title: ${ev.title}
 Evidence text (first 1000 chars): ${ev.extractedText.substring(0, 1000)}
 `;
         
-        const result = await model.generateContent(prompt);
-        const responseText = result.response.text();
+        const groqResponse = await fetch(GROQ_API_URL, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            messages: [
+              { role: "system", content: "You are an investigative analyst. Extract datable events from evidence. Return ONLY a valid JSON array, no markdown." },
+              { role: "user", content: prompt },
+            ],
+            temperature: 0.1,
+            max_tokens: 1000,
+            response_format: { type: "json_object" }
+          }),
+        });
+
+        if (!groqResponse.ok) {
+          console.warn("[Timeline] Groq API error:", await groqResponse.text());
+          continue;
+        }
+
+        const groqData = await groqResponse.json();
+        let responseText = groqData.choices[0]?.message?.content || "[]";
+        
+        // Handle Groq's tendency to wrap in an object even if asked for array
+        if (responseText.trim().startsWith('{')) {
+           const parsed = JSON.parse(responseText);
+           // If it wrapped it in a key like "events"
+           if (parsed.events && Array.isArray(parsed.events)) responseText = JSON.stringify(parsed.events);
+           else if (Array.isArray(parsed)) responseText = JSON.stringify(parsed);
+           else responseText = "[]"; 
+        }
         
         let parsedEvents = [];
         try {

@@ -13,6 +13,7 @@ import {
 import Graph from "./Graph";
 import AnalyzePipeline from "./AnalyzePipeline";
 import { GitBranch, Send, Loader, RefreshCw, BrainCircuit } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 
 const GraphPanel = ({ caseId, onAnalyzeCase }) => {
   const queryClient = useQueryClient();
@@ -488,9 +489,11 @@ const GraphPanel = ({ caseId, onAnalyzeCase }) => {
           {askAnswer && (
             <div className="mt-3 p-3 bg-gray-700 rounded border border-indigo-500">
               <p className="text-xs font-semibold text-indigo-300 mb-2">Q: {askAnswer.question}</p>
-              <p className="text-xs text-gray-200 leading-relaxed whitespace-pre-wrap">
-                {askAnswer.answer}
-              </p>
+              <div className="text-xs text-gray-200 leading-relaxed overflow-x-auto">
+                <ReactMarkdown className="prose prose-sm prose-invert max-w-none">
+                  {askAnswer.answer}
+                </ReactMarkdown>
+              </div>
               {askAnswer.meta && (
                 <p className="text-xs text-gray-500 mt-2">
                   Based on {askAnswer.meta.evidenceCount} evidence items

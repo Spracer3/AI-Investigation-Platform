@@ -2,16 +2,16 @@
 import React, { useState, useEffect } from "react";
 import { getEvidence } from "../../api/evidence";
 import { createEvent, updateEvent } from "../../api/timeline";
-import { FaTimes, FaRunning, FaComment, FaMoneyBillWave, FaMapMarkerAlt, FaGavel, FaSearch, FaQuestion } from "react-icons/fa";
+import { X, Activity, MessageSquare, DollarSign, MapPin, Gavel, Search, HelpCircle, Check, Loader2 } from "lucide-react";
 
 const CATEGORY_CONFIG = {
-  action: { icon: FaRunning, label: "Action", color: "#ef4444" },
-  communication: { icon: FaComment, label: "Communication", color: "#3b82f6" },
-  financial: { icon: FaMoneyBillWave, label: "Financial", color: "#10b981" },
-  location: { icon: FaMapMarkerAlt, label: "Location", color: "#f59e0b" },
-  legal: { icon: FaGavel, label: "Legal", color: "#8b5cf6" },
-  discovery: { icon: FaSearch, label: "Discovery", color: "#06b6d4" },
-  other: { icon: FaQuestion, label: "Other", color: "#6b7280" }
+  action: { icon: Activity, label: "Action", color: "#ef4444" },
+  communication: { icon: MessageSquare, label: "Communication", color: "#3b82f6" },
+  financial: { icon: DollarSign, label: "Financial", color: "#10b981" },
+  location: { icon: MapPin, label: "Location", color: "#f59e0b" },
+  legal: { icon: Gavel, label: "Legal", color: "#8b5cf6" },
+  discovery: { icon: Search, label: "Discovery", color: "#06b6d4" },
+  other: { icon: HelpCircle, label: "Other", color: "#6b7280" }
 };
 
 const AddEventModal = ({ caseId, existingEvent, onClose, onSuccess }) => {
@@ -93,12 +93,12 @@ const AddEventModal = ({ caseId, existingEvent, onClose, onSuccess }) => {
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-800 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-xl font-bold dark:text-white">
-            {existingEvent ? "Edit Timeline Event" : "Add Timeline Event"}
+        <div className="flex justify-between items-center p-6 border-b border-gray-100 dark:border-slate-700">
+          <h2 className="text-xl font-black dark:text-white text-gray-900 uppercase tracking-tight">
+            {existingEvent ? "Edit Timeline Event" : "Create New Event"}
           </h2>
-          <button onClick={onClose} className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">
-            <FaTimes />
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-700 rounded-full transition-all">
+            <X size={20} />
           </button>
         </div>
 
@@ -148,7 +148,7 @@ const AddEventModal = ({ caseId, existingEvent, onClose, onSuccess }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
+            <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-2">Category</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {Object.entries(CATEGORY_CONFIG).map(([key, config]) => {
                 const Icon = config.icon;
@@ -158,13 +158,13 @@ const AddEventModal = ({ caseId, existingEvent, onClose, onSuccess }) => {
                     key={key}
                     type="button"
                     onClick={() => setFormData(prev => ({ ...prev, category: key }))}
-                    className={`flex items-center gap-2 p-2 rounded border text-sm transition-colors ${
+                    className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-bold transition-all ${
                       isSelected 
-                        ? "bg-slate-100 border-slate-400 dark:bg-slate-600 dark:border-slate-400 ring-1 ring-slate-400" 
-                        : "border-gray-200 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-slate-700"
+                        ? "bg-slate-100 border-indigo-400 dark:bg-slate-700 dark:border-indigo-500 ring-2 ring-indigo-500/20" 
+                        : "border-gray-100 hover:bg-gray-50 dark:border-slate-700 dark:hover:bg-slate-750"
                     }`}
                   >
-                    <Icon style={{ color: config.color }} />
+                    <Icon size={16} style={{ color: config.color }} />
                     <span className="dark:text-gray-200">{config.label}</span>
                   </button>
                 );
@@ -185,43 +185,60 @@ const AddEventModal = ({ caseId, existingEvent, onClose, onSuccess }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Link Evidence</label>
-            <div className="max-h-40 overflow-y-auto border rounded dark:border-slate-600 p-2 space-y-1 bg-gray-50 dark:bg-slate-900/50">
+            <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-2">Link Evidence</label>
+            <div className="max-h-56 overflow-y-auto border border-gray-100 dark:border-slate-700 rounded-xl p-3 space-y-2 bg-gray-50 dark:bg-slate-900/50 custom-scrollbar">
               {evidenceList.length === 0 ? (
-                <p className="text-gray-500 text-sm italic p-2">No evidence found in this case.</p>
+                <p className="text-gray-400 text-xs italic p-4 text-center">No evidence available for this case.</p>
               ) : (
-                evidenceList.map(ev => (
-                  <label key={ev._id} className="flex items-center gap-2 p-1 hover:bg-gray-100 dark:hover:bg-slate-700 rounded cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.evidenceIds.includes(ev._id)}
-                      onChange={() => handleEvidenceToggle(ev._id)}
-                      className="rounded dark:bg-slate-600 border-gray-300 dark:border-gray-500"
-                    />
-                    <span className="text-sm dark:text-gray-300 truncate">{ev.title}</span>
-                    <span className="text-xs text-gray-400 ml-auto capitalize">{ev.type}</span>
-                  </label>
-                ))
+                evidenceList.map(ev => {
+                  const isChecked = formData.evidenceIds.includes(ev._id);
+                  return (
+                    <label 
+                      key={ev._id} 
+                      className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all border ${
+                        isChecked 
+                          ? 'bg-white dark:bg-slate-800 border-indigo-200 dark:border-indigo-900 shadow-sm' 
+                          : 'bg-transparent border-transparent hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className={`w-5 h-5 rounded flex items-center justify-center border transition-all ${
+                        isChecked ? 'bg-indigo-600 border-indigo-600' : 'border-gray-300 dark:border-slate-600'
+                      }`}>
+                        {isChecked && <Check size={14} className="text-white" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-bold text-gray-800 dark:text-gray-200 truncate">{ev.title}</div>
+                        <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">{ev.type}</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleEvidenceToggle(ev._id)}
+                        className="hidden"
+                      />
+                    </label>
+                  );
+                })
               )}
             </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-3">
+        <div className="p-6 border-t border-gray-100 dark:border-slate-700 flex justify-end gap-3 bg-gray-50/50 dark:bg-slate-900/50">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded dark:bg-slate-700 dark:text-gray-300 dark:hover:bg-slate-600"
+            className="px-6 py-2.5 text-sm font-bold text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white transition-colors"
             disabled={loading}
           >
             Cancel
           </button>
           <button
             onClick={handleSubmit}
-            className="px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-50"
+            className="px-8 py-2.5 text-sm font-black text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-500/20 transition-all active:scale-95 disabled:opacity-50"
             disabled={loading}
           >
-            {loading ? "Saving..." : "Save Event"}
+            {loading ? <Loader2 className="animate-spin" size={20} /> : (existingEvent ? "Update Event" : "Create Event")}
           </button>
         </div>
       </div>

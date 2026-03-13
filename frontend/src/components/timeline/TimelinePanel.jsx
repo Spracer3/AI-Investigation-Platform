@@ -6,7 +6,8 @@ import { DataSet } from "vis-data";
 import "vis-timeline/styles/vis-timeline-graph2d.css";
 import { getTimeline, autoGenerateEvents, deleteEvent, updateEvent } from "../../api/timeline";
 import AddEventModal from "./AddEventModal";
-import { FaPlus, FaRobot, FaTimes, FaEdit, FaTrash, FaLink, FaExternalLinkAlt } from "react-icons/fa";
+import { Plus, Bot, X, Edit2, Trash2, Link as LinkIcon, ExternalLink, Info, Calendar } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { toast } from "react-toastify";
 
 const TimelinePanel = ({ caseId }) => {
@@ -160,43 +161,73 @@ const TimelinePanel = ({ caseId }) => {
   if (error) return <div className="p-10 text-center text-red-500">Error loading timeline</div>;
 
   return (
-    <div className="flex flex-col h-full w-full bg-slate-900 border-t border-slate-700">
+    <div className="flex flex-col h-full w-full bg-slate-900 border-t border-slate-700 overflow-hidden relative">
       <style>{`
         .vis-timeline {
-          border: none;
-          background-color: #1e293b; /* slate-800 */
+          border: none !important;
+          background-color: #0f172a !important; /* slate-900 */
           font-family: inherit;
         }
+        /* AGGRESSIVE RESET for all internal panels and placeholders */
+        .vis-panel, .vis-panel *, .vis-background, .vis-foreground, .vis-center, .vis-left, .vis-right, .vis-top, .vis-bottom, .vis-data-axis, .vis-shadow {
+          background-color: #0f172a !important;
+          border-color: #1e293b !important;
+        }
+        .vis-time-axis, .vis-time-axis *, .vis-grid.vis-minor, .vis-grid.vis-major {
+          background-color: transparent !important;
+          border-color: #1e293b !important;
+        }
         .vis-time-axis .vis-text {
-          color: #cbd5e1; /* slate-300 */
-        }
-        .vis-time-axis .vis-grid.vis-minor {
-          border-color: #334155; /* slate-700 */
-        }
-        .vis-time-axis .vis-grid.vis-major {
-          border-color: #475569; /* slate-600 */
+          color: #94a3b8 !important; /* slate-400 */
+          background-color: transparent !important;
         }
         .vis-label {
-          color: #e2e8f0; /* slate-200 */
-          border-color: #334155;
-        }
-        .vis-label.vis-nested-group.vis-group-level-unknown-but-reteivable {
-           background-color: #0f172a;
+          color: #cbd5e1 !important; /* slate-300 */
+          background-color: #0f172a !important;
+          border-color: #1e293b !important;
+          display: flex;
+          align-items: center;
+          padding: 0 10px;
         }
         /* Item colors by source */
-        .vis-item.item-manual { background-color: #3b82f6; border-color: #2563eb; }
-        .vis-item.item-evidence { background-color: #10b981; border-color: #059669; }
-        .vis-item.item-auto { background-color: #8b5cf6; border-color: #7c3aed; }
+        .vis-item.item-manual { background-color: #4f46e5 !important; border-color: #6366f1 !important; }
+        .vis-item.item-evidence { background-color: #059669 !important; border-color: #10b981 !important; }
+        .vis-item.item-auto { background-color: #7c3aed !important; border-color: #8b5cf6 !important; }
         
+        .vis-item {
+          border-radius: 6px !important;
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+          background-color: #1e293b !important; /* fallback dark item */
+        }
+
         .vis-item .vis-item-content {
-          color: white;
-          font-size: 12px;
-          font-weight: 500;
+          color: white !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          text-transform: uppercase;
+          letter-spacing: 0.025em;
+          padding: 4px 8px !important;
         }
         
         .vis-item.vis-selected {
-          border-color: white;
-          box-shadow: 0 0 0 2px rgba(255,255,255,0.5);
+          border-color: white !important;
+          background-color: #312e81 !important;
+          z-index: 100 !important;
+        }
+
+        /* Custom scrollbar for the detail panel */
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #334155;
+          border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #475569;
         }
       `}</style>
 
@@ -205,16 +236,17 @@ const TimelinePanel = ({ caseId }) => {
         <div className="flex gap-2">
           <button
             onClick={() => { setEditEvent(null); setIsModalOpen(true); }}
-            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-bold transition-all shadow-lg active:scale-95"
           >
-            <FaPlus size={12} /> Add Event
+            <Plus size={16} /> Add Event
           </button>
           <button
             onClick={() => generateMutation.mutate()}
             disabled={generateMutation.isPending}
-            className="flex items-center gap-2 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded text-sm transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-sm font-bold transition-all disabled:opacity-50"
           >
-            {generateMutation.isPending ? "Generating..." : <><FaRobot size={12} /> Auto-Generate</>}
+            {generateMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : <Bot size={16} />}
+            {generateMutation.isPending ? "Generating..." : "Auto-Generate"}
           </button>
         </div>
 
@@ -277,113 +309,113 @@ const TimelinePanel = ({ caseId }) => {
           <div className="h-full flex flex-col relative">
             <button 
               onClick={() => setSelectedItem(null)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-white"
+              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-white p-2 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-full transition-colors"
             >
-              <FaTimes />
+              <X size={20} />
             </button>
 
-            <div className="flex h-full p-6 gap-8">
+            <div className="flex h-full p-6 gap-8 overflow-hidden">
               {/* Left Column */}
-              <div className="w-[60%] flex flex-col gap-3 overflow-y-auto">
-                <div className="flex items-center gap-3">
-                  <h3 className="text-2xl font-bold dark:text-white text-gray-900">{selectedObject.title}</h3>
-                  <span 
-                    className="px-2 py-0.5 text-xs rounded-full text-white font-medium capitalize"
-                    style={{ backgroundColor: getCategoryColor(selectedObject.category) }}
-                  >
-                    {selectedObject.category}
-                  </span>
-                  <span className={`px-2 py-0.5 text-xs rounded-full border font-medium capitalize ${
-                    selectedObject.source === 'manual' ? 'border-blue-500 text-blue-500' :
-                    selectedObject.source === 'evidence' ? 'border-green-500 text-green-500' :
-                    'border-purple-500 text-purple-500'
-                  }`}>
-                    {selectedObject.source}
-                  </span>
+              <div className="w-[65%] flex flex-col gap-3 overflow-y-auto pr-4 custom-scrollbar">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h3 className="text-2xl font-black dark:text-white text-gray-900 leading-tight">{selectedObject.title}</h3>
+                  <div className="flex gap-2">
+                    <span 
+                      className="px-2 py-0.5 text-[10px] uppercase tracking-wider rounded-md text-white font-bold"
+                      style={{ backgroundColor: getCategoryColor(selectedObject.category) }}
+                    >
+                      {selectedObject.category}
+                    </span>
+                    <span className={`px-2 py-0.5 text-[10px] uppercase tracking-wider rounded-md border font-bold ${
+                      selectedObject.source === 'manual' ? 'border-blue-500 text-blue-500' :
+                      selectedObject.source === 'evidence' ? 'border-emerald-500 text-emerald-500' :
+                      'border-indigo-500 text-indigo-500'
+                    }`}>
+                      {selectedObject.source}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2 font-medium">
+                   <Calendar size={14} className="text-gray-400" />
                    <span>{new Date(selectedObject.eventDate).toLocaleDateString(undefined, {
-                     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+                     weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
                      hour: '2-digit', minute: '2-digit'
                    })}</span>
                    {selectedObject.endDate && (
                       <>
-                        <span>—</span>
+                        <span className="text-gray-300">|</span>
                         <span>{new Date(selectedObject.endDate).toLocaleDateString(undefined, {
-                           year: 'numeric', month: 'long', day: 'numeric'
+                           year: 'numeric', month: 'short', day: 'numeric'
                         })}</span>
                       </>
                    )}
                 </div>
 
-                <p className="text-gray-700 dark:text-gray-300 mt-2 leading-relaxed">
-                  {selectedObject.description || "No description provided."}
-                </p>
+                <div className="prose prose-sm prose-invert max-w-none text-gray-700 dark:text-gray-300 mt-2 leading-relaxed">
+                  <ReactMarkdown>{selectedObject.description || "*No description provided.*"}</ReactMarkdown>
+                </div>
 
-                {selectedObject.itemType === 'evidence' && selectedObject.fileUrl && (
+                {selectedObject.fileUrl && (
                   <div className="mt-4">
                     <a 
                       href={selectedObject.fileUrl} 
                       target="_blank" 
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-blue-600 hover:underline"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 rounded-lg text-sm font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
                     >
-                      <FaExternalLinkAlt size={12} /> View Source Evidence
+                      <ExternalLink size={14} /> View Source Evidence
                     </a>
                   </div>
                 )}
               </div>
 
               {/* Right Column */}
-              <div className="w-[40%] border-l border-gray-200 dark:border-gray-700 pl-8 flex flex-col">
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-3">Linked Evidence</h4>
+              <div className="w-[35%] border-l border-gray-200 dark:border-gray-700 pl-8 flex flex-col overflow-hidden">
+                <div className="flex items-center gap-2 mb-4">
+                  <LinkIcon size={16} className="text-gray-400" />
+                  <h4 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-xs">Linked Evidence</h4>
+                </div>
                 
-                {selectedObject.itemType === 'event' && (
-                   <div className="flex-1 overflow-y-auto mb-4">
-                     {selectedObject.evidenceIds && selectedObject.evidenceIds.length > 0 ? (
-                       <ul className="space-y-2">
-                         {selectedObject.evidenceIds.map(id => (
-                           <li key={id} className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
-                             <FaLink size={10} />
-                             {/* Ideally we would resolve title here, but we only have ID in the list unless we fetched embedded.
-                                 The API returns IDs.
-                                 We can't easily show titles unless we verify if the API populates them.
-                                 Checking backend route... it uses .lean() and doesn't populate.
-                                 So we only show "Evidence ID: ..." or prompts the user to fetch details.
-                                 Or we can fetch evidence titles client side using the ID list if valid.
-                                 For now, just showing ID or "Evidence Item" is safer if we don't have title.
-                                 Wait, the prompt Step 3 says "From TimelineEvent... evidenceIds: doc.evidenceIds.map(id => id.toString())".
-                                 It does NOT populate.
-                                 So we can't show titles easily.
-                                 Feature limitation accepted. Displaying count or ID.
-                             */}
-                             <span className="truncate">Evidence ID: {id}</span>
-                           </li>
-                         ))}
-                       </ul>
-                     ) : (
-                       <p className="text-sm text-gray-400 italic">No evidence linked.</p>
-                     )}
-                   </div>
-                )}
+                <div className="flex-1 overflow-y-auto mb-4 custom-scrollbar">
+                   {selectedObject.evidence && selectedObject.evidence.length > 0 ? (
+                     <div className="space-y-3">
+                       {selectedObject.evidence.map(ev => (
+                         <div key={ev.id} className="group p-3 bg-gray-50 dark:bg-slate-900/50 rounded-xl border border-gray-100 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-800 transition-colors">
+                           <div className="flex items-center justify-between mb-1">
+                              <span className="text-[10px] font-black uppercase text-gray-400 tracking-tighter">{ev.type}</span>
+                              {ev.fileUrl && (
+                                <a href={ev.fileUrl} target="_blank" rel="noopener noreferrer" className="text-indigo-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <ExternalLink size={12} />
+                                </a>
+                              )}
+                           </div>
+                           <div className="text-sm font-bold text-gray-800 dark:text-gray-200 truncate">{ev.title}</div>
+                         </div>
+                       ))}
+                     </div>
+                   ) : (
+                     <div className="flex flex-col items-center justify-center h-20 text-gray-400 italic text-xs gap-2">
+                        <Info size={16} className="opacity-20" />
+                        No linked evidence items.
+                     </div>
+                   )}
+                </div>
                 
                 {/* Actions */}
-                {/* Only for manual events (or auto if we treat them as events) as per requirements */}
-                {/* Requirement: "If itemType === 'event' and source === 'manual' : Edit/Delete" */}
-                {selectedObject.itemType === 'event' && selectedObject.source === 'manual' && (
-                  <div className="mt-auto flex gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+                {(selectedObject.source === 'manual' || selectedObject.source === 'auto') && selectedObject.itemType === 'event' && (
+                  <div className="mt-auto flex gap-3 pt-4 border-t border-gray-100 dark:border-slate-700">
                     <button 
                       onClick={handleEdit}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-gray-100 dark:bg-slate-700 hover:bg-gray-200 dark:hover:bg-slate-600 rounded text-sm font-medium dark:text-white transition-colors"
+                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-gray-100 dark:bg-slate-700 hover:bg-gray-200 dark:hover:bg-slate-600 rounded-lg text-sm font-bold dark:text-white transition-colors"
                     >
-                      <FaEdit /> Edit
+                      <Edit2 size={14} /> Edit
                     </button>
                     <button 
                       onClick={handleDelete}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-400 rounded text-sm font-medium transition-colors"
+                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-400 rounded-lg text-sm font-bold transition-colors"
                     >
-                      <FaTrash /> Delete
+                      <Trash2 size={14} /> Delete
                     </button>
                   </div>
                 )}

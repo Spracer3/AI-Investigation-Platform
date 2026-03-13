@@ -466,4 +466,8 @@ async def document_processing(
     print(f"\nDone! {len(chunks)} chunks stored in ChromaDB at '{CHROMA_DB_PATH}'")
     print(f"Collection: '{case_id}'")
 
-    return len(all_documents),len(chunks), analysis 
+    return {
+        "pages": len(all_documents),
+        "chunks": len(chunks),
+        "analysis": analysis
+    }

@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-
+import ReactMarkdown from "react-markdown";
 
 const EVIDENCE_TYPE_ICONS = {
   document: FileText,
@@ -86,8 +86,10 @@ export default function EvidenceDetail({
         {evidence.aiAnalysis && (
           <div>
             <h3 className="font-semibold text-gray-900 mb-1">AI Document Analysis</h3>
-            <div className="text-gray-600 text-sm whitespace-pre-wrap break-words p-4 bg-gray-50 border border-gray-200 rounded-lg">
-              {evidence.aiAnalysis}
+            <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg">
+              <ReactMarkdown className="prose prose-sm max-w-none text-gray-700">
+                {evidence.aiAnalysis}
+              </ReactMarkdown>
             </div>
           </div>
         )}

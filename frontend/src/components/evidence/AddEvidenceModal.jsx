@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { X, Upload, Loader } from "lucide-react";
 import CreatableSelect from "react-select/creatable";
 import { createEvidence, updateEvidence } from "../../api/evidence";
+import { toast } from "react-toastify";
 
 const EVIDENCE_TYPES = [
   { value: "document", label: "📄 Document" },
@@ -128,8 +129,13 @@ export default function AddEvidenceModal({
         setUploadProgress(Math.round((e.loaded * 100) / e.total));
       });
       
+      resetForm();
+      onSuccess?.(createdEvidence);
+      onClose();
+      
       // Async background AI processing if a file is present
       if (FILE_TYPES.includes(type) && file) {
+          toast.info("Document uploaded. AI Analysis is running in the background.", { autoClose: 5000 });
           try {
               const aiFormData = new FormData();
               aiFormData.append("file", file);
@@ -145,14 +151,19 @@ export default function AddEvidenceModal({
                   body: aiFormData
               })
               .then(async (res) => {
+                  if (!res.ok) {
+                    throw new Error(`HTTP Error: ${res.status}`);
+                  }
                   console.log("Got response from /document-processing", res.status);
                   const resultData = await res.json();
                   console.log("document-processing JSON:", resultData);
-                  const aiAnalysis = resultData[2];
+                  const aiAnalysis = resultData.analysis;
+                  
                   if (aiAnalysis) {
                       console.log("Updating evidence with AI analysis...", aiAnalysis.substring(0, 50));
                       await updateEvidence(createdEvidence._id, { aiAnalysis });
                       console.log("Successfully updated evidence in the DB");
+                      toast.success("AI Analysis complete!");
                       onSuccess?.(createdEvidence, true); // refresh to show analysis
                   } else {
                       console.warn("No aiAnalysis found in result data.");
@@ -160,16 +171,13 @@ export default function AddEvidenceModal({
               })
               .catch(err => {
                   console.error("document-processing fetch or update error:", err);
-                  alert("Failed to analyze the document. Check console.");
+                  toast.error("Failed to analyze the document. The document was still uploaded successfully.");
               });
           } catch (e) {
               console.error("Failed to initiate background AI processing", e);
           }
       }
 
-      resetForm();
-      onSuccess?.(createdEvidence);
-      onClose();
     } catch (err) {
       const msg =
         err.response?.data?.message ||

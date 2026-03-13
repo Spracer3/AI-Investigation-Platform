@@ -9,6 +9,7 @@ import evidenceRouter from "./routes/evidence.routes.js";
 import graphRouter from "./routes/graph.routes.js";
 import debugRouter from "./routes/debug.routes.js";
 import timelineRouter from "./routes/timeline.routes.js";
+import matcherRouter from "./routes/matcher.routes.js";
 import cookieParser from "cookie-parser";
 
 import http from "http";
@@ -42,6 +43,7 @@ app.use("/api/evidence", evidenceRouter);
 app.use("/api/cases", graphRouter); // Mount graph routes at /api/cases to match /api/cases/:caseId/graph
 app.use("/api/debug", debugRouter);
 app.use("/api", timelineRouter);
+app.use("/api/matcher", matcherRouter);
 
 app.get("/", (req, res) => {
   res.send("API is running...");

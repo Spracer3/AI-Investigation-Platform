@@ -18,6 +18,7 @@ import GraphPanel from "../components/graph/GraphPanel";
 import TimelinePanel from "../components/timeline/TimelinePanel";
 import NotesPanel from "../components/notes/NotesPanel";
 import VoicePanel from "../components/voice/VoicePanel";
+import IdentityMatcher from "../components/identity/IdentityMatcher";
 import InvestigationChat from "../components/chat/InvestigationChat";
 import { SocketProvider } from "../context/SocketContext";
 
@@ -176,6 +177,7 @@ const CaseDetailPage = () => {
     { id: "timeline", label: "Timeline" },
     { id: "notes", label: "Notes" },
     { id: "voice", label: "Voice Channel" },
+    { id: "identity", label: "Identity Matcher" },
   ];
 
   return (
@@ -411,7 +413,7 @@ const CaseDetailPage = () => {
                     </div>
                   )}
                   {activeTab === "timeline" && (
-                    <div style={{ height: 'calc(100vh - 120px)', overflow: 'hidden' }} className="-mx-6 -my-6">
+                    <div className="h-[800px] -mx-6 -mt-6 -mb-6 flex flex-col overflow-hidden">
                        <TimelinePanel caseId={id} />
                     </div>
                   )}
@@ -423,6 +425,11 @@ const CaseDetailPage = () => {
                   {activeTab === "voice" && (
                     <div className="h-[600px] -mx-6 -my-6 flex flex-col">
                       <VoicePanel caseId={id} />
+                    </div>
+                  )}
+                  {activeTab === "identity" && (
+                    <div className="h-[600px] -mx-6 -my-6 flex flex-col">
+                      <IdentityMatcher caseId={id} />
                     </div>
                   )}
                 </div>
