@@ -1,0 +1,7 @@
+fastapi
+groq
+sentence-transformers
+chromadb
+langchain_text_splitter
+pymupdf
+dotenv
